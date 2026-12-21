@@ -1,0 +1,982 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+
+namespace SptLauncher;
+
+public sealed class MainWindow : Window
+{
+    readonly AppState _st = AppState.I;
+    readonly ContentControl _content = new();
+    readonly StackPanel _sideRows = new() { Margin = new Thickness(0, 14, 0, 0) };
+    readonly Grid _tabs = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,Auto,Auto,Auto"), VerticalAlignment = VerticalAlignment.Stretch };
+    readonly Border _bgLayer = new();
+    readonly Border _dim = new() { Background = Brushes.Black, IsHitTestVisible = false, Opacity = 0 };
+    readonly Border _userBox = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
+    // держатель подписей вкладок — обычный отступ слева (26), а у Black Division ещё и сдвиг вниз, чтобы
+    // подписи не налезали на верхнюю полосу заклёпок рамки (её нижний край — y≈60 в её координатах окна)
+    readonly Border _tabsHolder = new() { Margin = new Thickness(26, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly Border _sideBottom = new() { Margin = new Thickness(28, 0, 28, 22), VerticalAlignment = VerticalAlignment.Bottom };
+    readonly Border _busy = new() { Background = AppTheme.Cur.Busy, IsVisible = false };
+    readonly Border _sideBorder = new();
+    readonly Border _sidePad = new();
+    readonly Border _divider = new() { Height = 1, Margin = new Thickness(28, 0), VerticalAlignment = VerticalAlignment.Top };
+    readonly Border _headerLine = new() { Height = 1, VerticalAlignment = VerticalAlignment.Bottom, Opacity = 0.7 };
+    readonly Border _winButtons = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+    // Black Division: присланная картинка — это рамка на ВСЁ ОКНО целиком (сайдбар + шапка + контент
+    // одним куском), а не только на игровой холст: внутри самой картинки уже есть отдельная непрозрачная
+    // панель слева (под кнопки «Серверы/Профили» сайдбара) и прозрачная зона справа (под бойца/баннеры),
+    // ровно как на образце пользователя. Поэтому рамка — слой уровня ВСЕГО окна (добавляется в host, а не
+    // внутрь «right» после сайдбара — см. конструктор), а не декорация одной игровой страницы. Картинка
+    // сделана пользователем почти точно под размер окна — используется БЕЗ масштабирования, 1:1.
+    readonly Image _bdFrame = new() { IsVisible = false, IsHitTestVisible = false, Stretch = Stretch.None,
+        Width = Assets.BdFrameW, Height = Assets.BdFrameH,
+        Margin = new Thickness(Assets.BdFrameOffX, Assets.BdFrameOffY, 0, 0),
+        HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    // зона наведения для дыма — там, где на картинке стоит боец (между панелью сайдбара и правой
+    // безопасной колонкой баннеров/кнопки); дым рисуется ПОД рамкой, виден только в прозрачных местах.
+    // По вертикали начинается НИЖЕ шапки (105), а не с самого верха прозрачной зоны рамки (60) — иначе
+    // верхние ~45 px зоны налезали бы на подписи вкладок «ИГРА/ИНФО/...» и перехватывали клики по ним.
+    readonly Border _bdSmokeHotspot = new() { IsVisible = false, Background = Brushes.Transparent, Width = 452, Height = 586, Margin = new Thickness(Assets.SidebarWidthBD, 105, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    TextBlock _busyText = Ui.Txt("", 16);
+    Image? _logoImg;
+    readonly Border _toast = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, MaxWidth = 520, Margin = new Thickness(20), Padding = new Thickness(14, 10), BorderThickness = new Thickness(1), BorderBrush = Ui.Line };
+    readonly TextBlock _toastText = Ui.Txt("", 13, wrap: true);
+    readonly DispatcherTimer _toastTimer = new() { Interval = TimeSpan.FromSeconds(3.5) };
+    Func<Control> _page = () => new Border();
+    string _tab = "servers";
+    CancellationTokenSource? _connectCts;
+    bool _gameRunning;
+    /// <summary>true, пока запущен процесс игры (между StartGameAsync и его выходом) — читает кнопка
+    /// «Играть» на главном экране, чтобы показать «Запущено»/«Launched» и стать неактивной.</summary>
+    public bool GameRunning => _gameRunning;
+    /// <summary>Срабатывает при каждом изменении <see cref="GameRunning"/> — на него подписывается
+    /// GamePage, пока она на экране, чтобы вживую обновить кнопку «Играть».</summary>
+    public event Action? GameRunningChanged;
+    void SetGameRunning(bool v) { _gameRunning = v; GameRunningChanged?.Invoke(); }
+
+    // ---------- счётчик FPS (Настройки → Счётчик FPS) ----------
+    FpsOverlayWindow? _fpsOverlay;
+    FpsOverlayWindow? _fpsPreview;
+
+    void StartFpsOverlay(int gamePid)
+    {
+        if (!_st.S.FpsOverlayEnabled) return;
+        StopFpsOverlay();
+        ToggleFpsPreview(false); // окошко-предпросмотр из настроек больше не нужно — сейчас покажется настоящее
+        FpsMonitor.Failed += OnFpsFailed;
+        // окошко создаём и подписываем ДО FpsMonitor.Start — иначе при немедленном (синхронном)
+        // отказе внутри Start (например, не смог извлечь/запустить сам PresentMon.exe) это
+        // единственное событие Failed проскакивает мимо ещё не созданного окошка, и оно виснет на
+        // "--" навсегда, никак не показывая, что что-то пошло не так.
+        _fpsOverlay = new FpsOverlayWindow();
+        _fpsOverlay.PlaceFromSettings(_st.S);
+        // ShowWhenReady, а не Show() — ждёт первое реальное значение FPS (или ошибку), чтобы окошко и
+        // его рамка/эффект кромки не выскакивали на экран за десятки секунд до того, как игра вообще
+        // успеет что-то отрисовать (см. FpsOverlayWindow.ShowWhenReady).
+        _fpsOverlay.ShowWhenReady();
+        FpsMonitor.Start(gamePid);
+    }
+
+    void OnFpsFailed(string msg) => Dispatcher.UIThread.Post(() => Toast(msg, true));
+
+    /// <summary>Вызывается со страницы настроек при изменении размера/цвета/шрифта/подложки/эффекта
+    /// кромки, чтобы применить их сразу же, если счётчик (или его предпросмотр) уже показан — а не
+    /// только со следующего запуска игры.</summary>
+    public void ApplyFpsOverlayStyle()
+    {
+        if (_fpsOverlay != null) { _fpsOverlay.ApplyStyle(_st.S); _fpsOverlay.PlaceFromSettings(_st.S); }
+        if (_fpsPreview != null) { _fpsPreview.ApplyStyle(_st.S); _fpsPreview.PlaceFromSettings(_st.S); }
+    }
+
+    /// <summary>Настройки → Счётчик FPS → «Показать окошко для перетаскивания»: отдельное окошко с
+    /// демо-значением (см. FpsOverlayWindow.ShowDemo), которое можно перетащить мышью, чтобы задать
+    /// ручное положение, не дожидаясь запуска игры. Если настоящий счётчик уже показан поверх игры —
+    /// предпросмотр не нужен, двигать нужно именно его, об этом и говорим тостом.</summary>
+    public void ToggleFpsPreview(bool show)
+    {
+        if (show)
+        {
+            if (_fpsOverlay != null) { Toast(Loc.T("fpsPreviewAlready")); return; }
+            if (_fpsPreview != null) return;
+            _fpsPreview = new FpsOverlayWindow();
+            _fpsPreview.ApplyStyle(_st.S);
+            _fpsPreview.ShowDemo();
+            _fpsPreview.PlaceFromSettings(_st.S);
+            _fpsPreview.Show();
+        }
+        else
+        {
+            try { _fpsPreview?.Close(); } catch { }
+            _fpsPreview = null;
+        }
+    }
+
+    // ---------- время года (Настройки → Время года) ----------
+    /// <summary>Перезапускает локальный сервер, чтобы он перечитал configs/weather.json с новым
+    /// overrideSeason (см. SeasonService) — сервер читает этот файл только при старте, поэтому
+    /// простая правка файла на лету ничего не меняет, пока процесс уже запущен.</summary>
+    public async Task RestartLocalServerAsync()
+    {
+        if (!ServerManager.IsRunning) { Toast(Loc.T("seasonRestartNotRunning"), true); return; }
+        Busy(Loc.T("seasonRestarting"));
+        ServerManager.Stop();
+        var local = _st.S.Servers.First(x => x.Id == Settings.LocalServerId);
+        var api = _st.Api ?? new SptApi(local);
+        var progress = new Progress<string>(t => Busy(t));
+        string? err;
+        try { err = await ServerManager.EnsureRunningAsync(_st.S, api, progress, CancellationToken.None); }
+        catch (Exception ex) { err = ex.Message; }
+        Busy(null);
+        Toast(err == null ? Loc.T("seasonRestartOk") : Loc.T("seasonRestartErr", err), err != null);
+    }
+
+    void StopFpsOverlay()
+    {
+        FpsMonitor.Failed -= OnFpsFailed;
+        FpsMonitor.Stop();
+        try { _fpsOverlay?.CancelReveal(); _fpsOverlay?.Close(); } catch { }
+        _fpsOverlay = null;
+    }
+
+    public NetworkOverlay Network { get; } = new();
+    public BioOverlay Bio { get; } = new();
+    public SmokeOverlay Smoke { get; } = new();
+    // использует уже зарегистрированные в Network кнопки (см. NetworkOverlay.Anchors) — отдельная
+    // регистрация кнопок для этого слоя не нужна, см. ButtonFxOverlay.
+    public ButtonFxOverlay ButtonFx { get; }
+    public bool RealExit;
+    public TrayService? Tray;
+
+    public MainWindow()
+    {
+        ButtonFx = new ButtonFxOverlay(() => Network.Anchors);
+        Title = "SPT Launcher";
+        Background = Ui.Bg;
+        FontFamily = new FontFamily("Bahnschrift, Segoe UI, Arial");
+        Icon = Assets.WindowIcon();
+        var s = _st.S;
+        // размер как у оригинального лаунчера, менять нельзя
+        Width = Assets.WindowWidth; Height = Assets.WindowHeight;
+        CanResize = false;
+        SystemDecorations = SystemDecorations.None; // без системной синей полосы, свои кнопки и перетаскивание
+        Topmost = s.AlwaysOnTop;
+        if (!double.IsNaN(s.WindowX) && !double.IsNaN(s.WindowY))
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Position = new PixelPoint((int)s.WindowX, (int)s.WindowY);
+        }
+        else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+
+        _toastTimer.Tick += (_, _) => { _toast.IsVisible = false; _toastTimer.Stop(); };
+        _toast.Child = _toastText;
+
+        { var bz = (StackPanel)BuildBusy(); _busyText = (TextBlock)bz.Children[1]; _busy.Child = bz; }
+
+        // ----- левая панель -----
+        var logo = new Image { Source = Assets.Logo, Width = 112, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var logoBox = new Border { Height = 104, Background = Brushes.Transparent, Child = logo, Cursor = new Cursor(StandardCursorType.Hand) };
+        _logoImg = logo;
+        logo.Opacity = 0.92;
+        logoBox.PointerEntered += (_, _) =>
+        {
+            // лёгкое свечение по контуру логотипа
+            logo.Effect = new DropShadowEffect { Color = AppTheme.Cur.Glow, BlurRadius = 18, OffsetX = 0, OffsetY = 0, Opacity = 0.75 };
+            logo.Opacity = 1;
+        };
+        logoBox.PointerExited += (_, _) => { SetLogoRest(); logo.Opacity = 0.92; };
+        logoBox.PointerPressed += OnDragPressed;
+        Bio.Register(logoBox);
+        var sideTop = new StackPanel { Children = { logoBox, _divider, _sideRows } };
+        _sidePad.Child = sideTop;
+        var side = new Grid { Children = { _sidePad, _sideBottom } };
+        _sideBorder.Width = Assets.SidebarWidth; _sideBorder.BorderThickness = new Thickness(0, 0, 1, 0); _sideBorder.Child = side;
+
+        // ----- правая часть: фон + шапка + страница -----
+        var header = new Grid { Height = 105, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
+        _tabsHolder.Child = _tabs;
+        header.Children.Add(_tabsHolder);
+        Grid.SetColumn(_userBox, 2);
+        header.Children.Add(_userBox);
+        header.Children.Add(_headerLine);
+
+        header.Background = Brushes.Transparent;
+        header.PointerPressed += OnDragPressed;
+
+        var rightGrid = new Grid { RowDefinitions = new RowDefinitions("105,*") };
+        rightGrid.Children.Add(header);
+        Grid.SetRow(_content, 1);
+        rightGrid.Children.Add(_content);
+
+        var right = new Grid();
+        right.Children.Add(rightGrid);
+        _winButtons.Child = WindowButtons();
+        right.Children.Add(_winButtons);
+
+        var main = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        main.Children.Add(_sideBorder);
+        Grid.SetColumn(right, 1);
+        main.Children.Add(right);
+
+        var host = new Grid();
+        // Фоновая картинка контента (_bgLayer/_dim) и дым — на уровне ВСЕГО окна, ПОД рамкой+main, а не
+        // внутри «right», как раньше: у Black Division рамка теперь перекрывает весь сайдбар тоже (см.
+        // комментарий у _bdFrame выше), и если бы фон контента лежал внутри main (а значит — выше рамки
+        // по z-order), он бы закрашивал рамку поверх себя. Сайдбар у остальных тем по-прежнему полностью
+        // непрозрачен и рисуется поверх этого слоя как раньше — для них ничего визуально не меняется.
+        host.Children.Add(_bgLayer);
+        host.Children.Add(_dim);
+        host.Children.Add(Smoke);
+        host.Children.Add(_bdFrame);
+        host.Children.Add(main);
+        host.Children.Add(_bdSmokeHotspot);
+        host.Children.Add(Network);   // «сеть» связанных кнопок (только в темах с NetFx)
+        host.Children.Add(Bio);       // зелёная слизь и испарения (только в теме Biohazard)
+        host.Children.Add(ButtonFx);  // волна/глитч/молния на кнопках — включаются в Настройки → Эффекты
+        host.Children.Add(_toast);
+        host.Children.Add(_busy);
+        Content = host;
+        Smoke.Register(_bdSmokeHotspot);
+
+        ApplyThemeColors();
+        ApplyBackground();
+        BuildNav();
+        _st.Changed += () => Dispatcher.UIThread.Post(() => { BuildNav(); Tray?.Rebuild(); });
+        _userBox.Background = Brushes.Transparent;
+        _userBox.Cursor = new Cursor(StandardCursorType.Hand);
+        _userBox.PointerEntered += (_, _) => Sfx.Hover();
+        _userBox.PointerPressed += (_, e) => { e.Handled = true; OpenPlayer(); };
+        Closing += OnClosing;
+
+        // подробная хроника окна: что с ним происходило перед пропажей
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
+                { Network.Paused = !IsVisible || WindowState == WindowState.Minimized; Bio.Paused = Network.Paused; Smoke.Paused = Network.Paused; ButtonFx.Paused = Network.Paused; }
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
+                Log.Note($"Окно: {e.Property.Name}: {e.OldValue} → {e.NewValue}");
+        };
+        Opened += (_, _) => Log.Note("Окно открыто.");
+        Closed += (_, _) => Log.Note("Окно закрыто (Closed).");
+        var beat = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        beat.Tick += (_, _) => Alive.UiBeat($"{(IsVisible ? "видно" : "скрыто")}/{WindowState}");
+        beat.Start();
+
+        ShowGame();
+    }
+
+    // ---------- тема ----------
+    Control BuildBusy() => new StackPanel
+    {
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Spacing = 14,
+        Children =
+        {
+            new ProgressBar { IsIndeterminate = true, Width = 280, Foreground = Ui.Accent },
+            Ui.Txt("", 16),
+            Ui.Btn(Loc.T("cancel"), () => _connectCts?.Cancel()),
+        },
+    };
+
+    /// <summary>Перекрашивает «статичные» части окна под текущую тему.</summary>
+    public void ApplyThemeColors()
+    {
+        var t = AppTheme.Cur;
+        var s = _st.S;
+        if (Application.Current != null)
+        {
+            Application.Current.RequestedThemeVariant = t.Light ? ThemeVariant.Light : ThemeVariant.Dark;
+            Application.Current.Resources["SystemAccentColor"] = ((ISolidColorBrush)t.Accent).Color;
+        }
+        Background = t.Bg;
+        var sideImg = string.IsNullOrEmpty(t.SidebarImage) ? null : Assets.Get(t.SidebarImage);
+        _sideBorder.Background = sideImg != null ? new ImageBrush(sideImg) { Stretch = Stretch.Fill } : t.Sidebar;
+        _sideBorder.BorderBrush = t.SidebarBorder;
+        // Black Division: рамка — это общая картинка на ВСЁ окно (см. _bdFrame), и в её левой части уже
+        // нарисована собственная металлическая панель под «Серверы/Профили» — поэтому у сайдбара здесь
+        // своя (более широкая, под присланный файл) ширина и прозрачный фон, чтобы была видна рамка под
+        // ним, а не плоский цвет темы поверх неё.
+        _sideBorder.Width = t.FrameFx ? Assets.SidebarWidthBD : Assets.SidebarWidth;
+        if (t.FrameFx) _sideBorder.Background = Brushes.Transparent;
+        // _bgLayer/_dim теперь на уровне всего окна (см. конструктор), а не внутри «right» — подвигаем их
+        // правее на ширину текущего сайдбара вручную, чтобы картинка фона растягивалась ровно в старую
+        // видимую область (как раньше), а не на всю ширину окна, включая скрытый под сайдбаром кусок.
+        var sbw = t.FrameFx ? Assets.SidebarWidthBD : Assets.SidebarWidth;
+        _bgLayer.Margin = _dim.Margin = new Thickness(sbw, 0, 0, 0);
+        // Black Division: вся область страницы (_content) шире безопасной зоны рамки — справа от
+        // неё начинается непрозрачная декоративная полоса с заклёпками (см. Assets.ContentSafeWidthBD),
+        // и любая страница, растягивающая свой контент на всю ширину (список модов, список серверов,
+        // настройки — все они внутри ScrollViewer, который по умолчанию заполняет родителя целиком),
+        // заезжала бы под неё. Ограничиваем саму _content, а не правим каждую страницу по отдельности —
+        // GamePage рисует Canvas фиксированной ширины и её это не сжимает (у Canvas явный Width, не Auto).
+        _content.HorizontalAlignment = t.FrameFx ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        _content.MaxWidth = t.FrameFx ? Assets.ContentSafeWidthBD : double.PositiveInfinity;
+        // то же самое, но снизу — под нижней полосой рамки с заклёпками (симметрично правой, см. выше):
+        // страница не должна прокручиваться ниже этой границы, иначе последние строки/кнопки оказываются
+        // под заклёпками (пользователь увидел это внизу «Настроек» — «такая же история», что и справа).
+        _content.VerticalAlignment = t.FrameFx ? VerticalAlignment.Top : VerticalAlignment.Stretch;
+        _content.MaxHeight = t.FrameFx ? Assets.ContentSafeHeightBD : double.PositiveInfinity;
+        // Black Division: подписи вкладок должны быть НИЖЕ верхней полосы заклёпок рамки (её нижний край —
+        // y≈60), а не по центру всей шапки (y≈52 — налезало бы на заклёпки); а иконка игрока в шапке —
+        // левее правой полосы заклёпок рамки (та начинается на x≈1363 от левого края окна), а не вплотную
+        // к правому краю окна, как у обычных тем — иначе она частично рисуется поверх рамки.
+        // Координаты сняты по пикселям образца obrazes_BD_2l.jpg (см. подробный расчёт в GamePage.cs):
+        // на образце подписи вкладок прижаты почти вплотную к левому краю внутренней области рамки (а
+        // не отступают от него на 26px, как у остальных тем), а иконка игрока с ником стоит СРАЗУ ПОСЛЕ
+        // вкладок — в середине шапки, а не у самого правого края окна (там теперь заголовок игры).
+        if (t.FrameFx)
+        {
+            _tabsHolder.VerticalAlignment = VerticalAlignment.Top; _tabsHolder.Margin = new Thickness(14, 68, 0, 0);
+            _userBox.VerticalAlignment = VerticalAlignment.Top; _userBox.Margin = new Thickness(0, 78, 415, 0);
+        }
+        else
+        {
+            _tabsHolder.VerticalAlignment = VerticalAlignment.Center; _tabsHolder.Margin = new Thickness(26, 0, 0, 0);
+            _userBox.VerticalAlignment = VerticalAlignment.Center; _userBox.Margin = new Thickness(0, 0, 24, 0);
+        }
+        // У Black Division центр панели — НЕ центр всей её ширины (277px): пользователь отметил зелёной
+        // линией на скрине, что геометрический центр 277-пиксельной полосы (≈138) заметно левее того места,
+        // где реально должны стоять кнопки/логотип, потому что крайние ~47px слева — это декоративная
+        // клёпаная рама (нарисована внутри той же картинки), а не часть "полезной" панели. Настоящий
+        // видимый центр — у отметки пользователя, то есть у середины зоны [47..277] = 162. Поэтому здесь не
+        // зеркалим отступ (это давало центр по ВСЕЙ ширине, 138 — пользователь это как раз и забраковал),
+        // а просто исключаем те 47px рамки из левого отступа, оставляя правый нулевым.
+        const double BdRailWidth = 47;
+        _sidePad.Margin = new Thickness(t.FrameFx ? BdRailWidth : t.SidebarPadLeft, t.SidebarPadTop, 0, 0);
+        _sideBottom.Margin = new Thickness(t.FrameFx ? BdRailWidth : 28, 0, t.FrameFx ? 0 : 28, 22 + t.SidebarPadBottom);
+        _divider.Background = t.Divider; _headerLine.Background = t.HeaderLine;
+        _busy.Background = t.Busy; _toast.BorderBrush = t.Line; _toastText.Foreground = t.Fg;
+        var busy = (StackPanel)BuildBusy();
+        _busyText = (TextBlock)busy.Children[1];
+        _busy.Child = busy;
+        _winButtons.Child = WindowButtons();
+        if (_logoImg != null) { _logoImg.Source = Assets.Get(t.LogoResource) ?? Assets.Logo; _logoImg.Width = t.LogoWidth; }
+        // глобальный выключатель (Настройки → Эффекты → «Отключить все эффекты») гасит все эти слои
+        // разом, во всех темах — личные настройки FxWave/FxGlitch/FxLightning/HoverStyle при этом не
+        // трогаются и сбрасываются (см. Settings.EffectsAllOff), просто подавляются, пока флажок включён
+        Network.Enabled = t.NetFx && !s.EffectsAllOff;
+        Bio.Enabled = t.BioFx && !s.EffectsAllOff;
+        Smoke.Enabled = t.SmokeFx && !s.EffectsAllOff;
+        ApplyButtonFx();
+
+        // Black Division: готовая рамка+боец (одна картинка, без искажений) — видна на любой странице,
+        // не зависит от выбранной фоновой картинки в настройках
+        _bdFrame.IsVisible = t.FrameFx;
+        if (t.FrameFx) _bdFrame.Source = Assets.Get("frame_bd_soldier.png");
+        UpdateSmokeHotspot();
+
+        SetLogoRest();
+    }
+
+    // БАГ (найден по жалобе пользователя: на странице «Настройки» и других не работали выпадающие
+    // списки/ползунки/колесо мыши — то в одном месте экрана, то в другом): у _bdSmokeHotspot не было
+    // IsHitTestVisible=false, а стоит он на уровне host — ВЫШЕ main (и значит выше вообще любой
+    // страницы: Настроек, Серверов, Профилей, а не только «Игры»), поэтому его прямоугольник
+    // (452×586, см. поле выше) глушил клики/скролл по всему, что оказывалось под ним, на ЛЮБОЙ
+    // странице, пока была включена тема Black Division — а не только на странице «Игра», где он вообще
+    // нужен (там дым должен появляться при наведении на силуэт бойца). Фикс: зона наведения активна
+    // (видима и кликабельна) только когда реально открыта страница «Игра» — и обновляется при каждой
+    // навигации (Navigate), а не только при смене темы.
+    void UpdateSmokeHotspot()
+    {
+        var active = AppTheme.Cur.FrameFx && _tab == "game";
+        _bdSmokeHotspot.IsVisible = active;
+        _bdSmokeHotspot.IsHitTestVisible = active;
+    }
+
+    /// <summary>Логотип в покое: на светлой теме добавляем тёмную тень, чтобы серебристый логотип не терялся на белом.</summary>
+    void SetLogoRest()
+    {
+        if (_logoImg == null) return;
+        _logoImg.Effect = AppTheme.Cur.Light
+            ? new DropShadowEffect { Color = Colors.Black, BlurRadius = 6, OffsetX = 0, OffsetY = 1, Opacity = 0.55 }
+            : null;
+    }
+
+    /// <summary>Смена темы на лету: перекрасить окно, фон, меню и текущую страницу.</summary>
+    public void ApplyTheme()
+    {
+        ApplyThemeColors();
+        ApplyBackground();
+        BuildNav();
+        Navigate(_page);
+    }
+
+    // ---------- свои кнопки окна и перетаскивание ----------
+    void OnDragPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
+    }
+
+    Control WindowButtons()
+    {
+        Control Btn(string geometry, IBrush hover, Action click)
+        {
+            var icon = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse(geometry), Stroke = AppTheme.Cur.WinBtn, StrokeThickness = 1.3, Width = 10, Height = 10,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            };
+            var b = new Border { Width = 32, Height = 24, Background = Brushes.Transparent, Child = icon, Cursor = new Cursor(StandardCursorType.Hand) };
+            b.PointerEntered += (_, _) => { b.Background = hover; Sfx.Hover(); };
+            b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
+            b.PointerPressed += (_, e) => { e.Handled = true; click(); };
+            if (AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(b, () => AppTheme.Cur.Glow);
+            return b;
+        }
+
+        return new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 4, 6, 0),
+            Children =
+            {
+                Btn("M0,5 L10,5", AppTheme.Cur.WinBtnHover, () => WindowState = WindowState.Minimized),
+                Btn("M0,0 L10,10 M10,0 L0,10", Ui.B("#c42b1c"), () => Close()),
+            },
+        };
+    }
+
+    // ---------- фон ----------
+    /// <summary>Применяет фон из настроек (свой файл или встроенный) и затемнение.</summary>
+    string? _bgKey;
+    Bitmap? _bgCustom;
+
+    public void ApplyBackground()
+    {
+        var s = _st.S;
+        Bitmap? custom = null;
+        var customKey = "";
+        if (!string.IsNullOrWhiteSpace(s.BackgroundPath) && File.Exists(s.BackgroundPath))
+            customKey = s.BackgroundPath + "|" + File.GetLastWriteTimeUtc(s.BackgroundPath).Ticks;
+        var key = customKey + "||" + AppTheme.Cur.BgResource;
+
+        // картинка не перечитывается и не декодируется заново, если ничего не поменялось
+        if (key != _bgKey)
+        {
+            if (customKey != "")
+            {
+                try
+                {
+                    var b = new Bitmap(s.BackgroundPath);
+                    // другой размер не принимаем: картинка не должна заходить под левую планку
+                    if (b.PixelSize.Width == Assets.BgWidth && b.PixelSize.Height == Assets.BgHeight) custom = b;
+                    else b.Dispose();
+                }
+                catch (Exception ex) { Log.Error("Background", ex); }
+            }
+            var bmp = custom ?? Assets.Get(AppTheme.Cur.BgResource) ?? Assets.DefaultBackground;
+            _bgLayer.Background = bmp == null ? Ui.Bg : new ImageBrush(bmp) { Stretch = Stretch.Fill };
+            _bgCustom?.Dispose();   // освобождаем прежнюю пользовательскую картинку
+            _bgCustom = custom;
+            _bgKey = key;
+        }
+        ApplyDim();
+    }
+
+    /// <summary>Только затемнение — дёшево, вызывается при движении ползунка.</summary>
+    public void ApplyDim() => _dim.Opacity = Math.Clamp(_st.S.BackgroundDim, 0, 0.85);
+
+    /// <summary>Настройки → Эффекты: включение волны/глитча/молнии на кнопках и их цвет.
+    /// Вызывается при смене темы (ApplyThemeColors) и сразу при переключении тумблеров/цвета в настройках,
+    /// чтобы не требовалось перезапускать лаунчер.</summary>
+    public void ApplyButtonFx()
+    {
+        var s = _st.S;
+        ButtonFx.WaveEnabled = s.FxWave && !s.EffectsAllOff;
+        ButtonFx.GlitchEnabled = s.FxGlitch && !s.EffectsAllOff;
+        ButtonFx.LightningEnabled = s.FxLightning && !s.EffectsAllOff;
+        // свой цвет из настроек, если задан и разбирается как цвет; иначе — акцент текущей темы
+        var custom = s.FxColor;
+        ButtonFx.SetColor(() =>
+        {
+            if (!string.IsNullOrWhiteSpace(custom) && Color.TryParse(custom, out var c)) return c;
+            return AppTheme.Cur.Glow;
+        });
+    }
+
+    // ---------- навигация ----------
+    public void Navigate(Func<Control> f) { _page = f; _content.Content = f(); BuildNav(); UpdateSmokeHotspot(); }
+    public void ShowServers() { _tab = "servers"; Navigate(() => ServersPage.Build(this)); }
+    public void ShowProfiles() { _tab = "profiles"; Navigate(() => _st.Connected ? ProfilesPage.Build(this) : ServersPage.Build(this)); }
+    public void ShowProfile() { _tab = "player"; Navigate(() => ProfilePage.Build(this)); }
+    public void ShowSettings() { _tab = "settings"; Navigate(() => SettingsPage.Build(this)); }
+    /// <summary>Настройки самой игры (Graphics/Sound/PostFx/Game/Control.ini) — отдельно от настроек
+    /// лаунчера, кнопка рядом с «Изменить тему»/«Настройки» на главном экране.</summary>
+    public void ShowGameIniSettings() { _tab = "gameini"; Navigate(() => GameSettingsPage.Build(this)); }
+    public void ShowInfo() { _tab = "info"; Navigate(() => InfoPage.Build(this)); }
+    public void ShowGame() { _tab = "game"; Navigate(() => GamePage.Build(this)); }
+    public void ShowServerLog() { _tab = "server"; ServerManager.ClearError(); Navigate(() => ServerLogPage.Build(this)); }
+
+    /// <summary>Настройки клиентского мода NicknameIcon — отдельная страница (не всплывающее окно,
+    /// им было неудобно пользоваться), открывается из вкладки "Моды" или со страницы профиля; back —
+    /// куда вернуться (на то же место, откуда открыли), см. вызовы в ModsPage/ProfilePage.</summary>
+    public void ShowNicknameIconSettings(string gameDir, Action back) => Navigate(() => NicknameIconSettingsPage.Build(this, gameDir, back));
+
+    /// <summary>Выбор профиля: если нет подключения — сначала подключаемся к последнему (или первому) серверу.</summary>
+    public async Task OpenProfileSelectionAsync()
+    {
+        if (_st.Connected) { ShowProfiles(); return; }
+        var s = _st.S;
+        var server = s.Servers.FirstOrDefault(x => x.Id == s.PreferredServerId) ?? s.Servers.FirstOrDefault();
+        if (server == null) { ShowServers(); return; }
+        await ConnectAsync(server); // при успехе сам откроет выбор профиля
+    }
+
+    /// <summary>Кнопка «Играть» на главном экране.</summary>
+    public async Task PlayFromGameAsync()
+    {
+        if (!_st.Connected || _st.Active == null)
+        {
+            Toast(Loc.T("pickProfileHint"));
+            await OpenProfileSelectionAsync();
+            return;
+        }
+        Sfx.PlayStart();
+        await StartGameAsync(false);
+    }
+
+    /// <summary>Клик по аватару справа вверху: информация об игроке (или выбор профиля).</summary>
+    void OpenPlayer()
+    {
+        if (_st.Connected && _st.Active != null) ShowProfile();
+        else _ = OpenProfileSelectionAsync();
+    }
+
+    public async Task StartToolAsync()
+    {
+        var err = ToolService.Start(_st.S);
+        if (err != null) { await Dialogs.Error(this, err); return; }
+        Toast(Loc.T("toolStarted", ToolService.DisplayName(_st.S)));
+    }
+
+    /// <summary>«Страницы модов»: открывает адрес сервера в браузере.</summary>
+    public void OpenModPages()
+    {
+        var s = _st.S;
+        var server = _st.Server
+            ?? s.Servers.FirstOrDefault(x => x.Id == s.PreferredServerId)
+            ?? s.Servers.FirstOrDefault();
+        if (server == null) { Toast(Loc.T("modsNotConnected"), true); return; }
+        GameService.OpenUrl(server.BaseUrl);
+    }
+
+    void BuildNav()
+    {
+        // левые пункты
+        _sideRows.Children.Clear();
+        _sideRows.Children.Add(SideRow(Loc.T("navServers"), "servers", ShowServers, true, AppTheme.Cur.IconServerBase));
+        _sideRows.Children.Add(SideRow(Loc.T("navProfiles"), "profiles", () => { if (_st.Active != null) ShowProfile(); else ShowProfiles(); }, _st.Connected, AppTheme.Cur.IconProfileBase));
+
+        // значок темы снизу слева (например, эмблема Black Division), если тема его задаёт
+        if (!string.IsNullOrEmpty(AppTheme.Cur.SidebarBadge))
+        {
+            var badge = new Image { Source = Assets.Get(AppTheme.Cur.SidebarBadge), Stretch = Stretch.Uniform, MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Center };
+            _sideBottom.Child = badge;
+        }
+        else _sideBottom.Child = null; // настройки теперь рядом с кнопкой «Играть» на главном экране
+
+        // верхние вкладки
+        _tabs.Children.Clear();
+        AddTab(0, Loc.T("navGame"), "game", ShowGame, false);
+        AddTab(1, Loc.T("navInfo"), "info", ShowInfo, false);
+        AddTab(2, Loc.T("navMods"), "mods", OpenModPages, true);
+        AddTab(3, Loc.T("navServerLog"), "server", ShowServerLog, false);
+        if (ToolService.IsConfigured(_st.S)) AddTab(4, ToolService.DisplayName(_st.S), "tool", () => _ = StartToolAsync(), false);
+
+        // пользователь справа
+        var p = _st.Active;
+        var name = p == null ? (_st.Connected ? _st.Server!.Name : "SPT") : (p.HasCharacter ? p.Nickname : p.Username);
+        var online = _st.Connected;
+        var avatar = new Border
+        {
+            Width = 50, Height = 50, BorderBrush = AppTheme.Cur.AvatarBorder, BorderThickness = new Thickness(1), Background = Ui.Sidebar,
+            Child = new Image { Source = PlayerIcon.GetLatest(_st.S) ?? Assets.Icon, Stretch = Stretch.UniformToFill },
+        };
+        var info = new StackPanel
+        {
+            Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Spacing = 3,
+            Children =
+            {
+                Ui.Txt(name, 16, bold: true),
+                Ui.Row(6, Ui.Dot(online ? Ui.Ok : Ui.Muted), Ui.Txt(online ? Loc.T("statusOnline") : Loc.T("statusNotConnected"), 13, Ui.Fg, bold: true), Icons.Chevron(Ui.Fg)),
+            },
+        };
+        _userBox.Child = Ui.Row(0, avatar, info);
+        Network.Register("player", _userBox, name);
+    }
+
+    Control SideRow(string text, string key, Action onClick, bool enabled, string icon)
+    {
+        // Black Division: вместо широкой строки с подписью — компактный квадратный значок, как на образце
+        if (AppTheme.Cur.CompactSidebar) return SideBadge(text, key, onClick, enabled, icon);
+
+        var selected = _tab == key;
+        var g = new Grid { Height = 76, ColumnDefinitions = new ColumnDefinitions("3,Auto,*") };
+        g.Children.Add(new Border { Background = selected ? AppTheme.Cur.SideSelLine : Brushes.Transparent });
+
+        // иконка слева от надписи: обычная, а при наведении — «горящая»
+        var pic = new Image
+        {
+            Source = Assets.Get(icon + "_off.jpg"), Width = 50, Height = 50, Stretch = Stretch.Uniform,
+            Margin = new Thickness(26, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            Opacity = enabled ? 1 : 0.35,
+        };
+        Grid.SetColumn(pic, 1);
+        g.Children.Add(pic);
+
+        var label = Ui.Txt(text, 17, selected ? AppTheme.Cur.SideSelText : (enabled ? AppTheme.Cur.SideText : AppTheme.Cur.SideTextOff));
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Margin = new Thickness(16, 0, 0, 0);
+        Grid.SetColumn(label, 2);
+        g.Children.Add(label);
+
+        var row = new Border
+        {
+            Child = g,
+            Margin = new Thickness(0, 0, 0, 4),
+            Background = selected
+                ? new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(AppTheme.Cur.SideSelFrom, 0), new GradientStop(AppTheme.Cur.SideSelTo, 1) },
+                }
+                : Brushes.Transparent,
+            Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
+        };
+        if (enabled) { Network.Register(key, row, text); Bio.Register(row); } else Network.Unregister(key);
+        if (enabled && AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(row, () => AppTheme.Cur.Glow);
+        if (enabled)
+        {
+            row.PointerPressed += (_, _) => onClick();
+            row.PointerEntered += (_, _) => { pic.Source = Assets.Get(icon + "_on.jpg"); Sfx.Hover(); };
+            row.PointerExited += (_, _) => pic.Source = Assets.Get(icon + "_off.jpg");
+        }
+        return row;
+    }
+
+    /// <summary>Компактный квадратный значок сайдбара для тем с CompactSidebar (Black Division):
+    /// рамка-плашка с иконкой по центру, без широкой строки и подписи, синее свечение по наведению
+    /// (через общий механизм GlowAllButtons).</summary>
+    Control SideBadge(string text, string key, Action onClick, bool enabled, string icon)
+    {
+        var t = AppTheme.Cur;
+        var selected = _tab == key;
+        var pic = new Image
+        {
+            Source = Assets.Get(icon + "_off.jpg"), Width = 46, Height = 46, Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Opacity = enabled ? 1 : 0.35,
+        };
+        var badge = new Border
+        {
+            Width = 52, Height = 52,
+            Background = t.SideBtn,
+            BorderBrush = selected ? t.SideSelLine : t.SidebarBorder,
+            BorderThickness = new Thickness(selected ? 2 : 1),
+            Child = pic,
+        };
+        var label = Ui.Txt(text, 14, selected ? t.TabActive : t.Muted);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.Margin = new Thickness(10, 0, 0, 0);
+        label.Opacity = enabled ? 1 : 0.35;
+        // компактный квадратный значок + короткая подпись рядом, как на образце — не голый значок без слов
+        var row = new Border
+        {
+            Height = 64, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(6, 0, 10, 0),
+            // Center, а не Left: эта раскладка используется только у тем с CompactSidebar (Black Division),
+            // чья панель шире обычной — значок+подпись должны стоять по центру панели, как логотип
+            // «SINGLE PLAYER TARKOV» над ними, а не прижиматься к левому краю.
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Background = Brushes.Transparent,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { badge, label } },
+            Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
+        };
+        if (enabled) { Network.Register(key, row, text); Bio.Register(row); } else Network.Unregister(key);
+        if (enabled && t.GlowAllButtons) HoverGlow.Attach(badge, () => t.Glow);
+        if (enabled)
+        {
+            row.PointerPressed += (_, _) => onClick();
+            row.PointerEntered += (_, _) => { pic.Source = Assets.Get(icon + "_on.jpg"); badge.BorderBrush = t.SideSelLine; label.Foreground = t.TabActive; Sfx.Hover(); };
+            row.PointerExited += (_, _) => { pic.Source = Assets.Get(icon + "_off.jpg"); badge.BorderBrush = selected ? t.SideSelLine : t.SidebarBorder; label.Foreground = selected ? t.TabActive : t.Muted; };
+        }
+        return row;
+    }
+
+    void AddTab(int col, string text, string key, Action onClick, bool external)
+    {
+        var selected = _tab == key;
+        var label = Ui.Txt(text.ToUpperInvariant(), 26, selected ? AppTheme.Cur.TabActive : AppTheme.Cur.TabText);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        label.FontWeight = FontWeight.Light;
+        if (AppTheme.Cur.MetalLabels)
+        {
+            // «гравированные» металлические подписи вкладок — серебристый градиент вместо плоского цвета,
+            // надписи остаются как просили, только стилизованы под металл
+            label.FontWeight = FontWeight.SemiBold;
+            label.Foreground = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                GradientStops = selected
+                    ? new GradientStops { new GradientStop(Color.Parse("#f3f7fa"), 0), new GradientStop(Color.Parse("#9fb4c0"), 0.5), new GradientStop(Color.Parse("#e6edf1"), 1) }
+                    : new GradientStops { new GradientStop(Color.Parse("#c3cbd1"), 0), new GradientStop(Color.Parse("#747f86"), 0.5), new GradientStop(Color.Parse("#a9b2b8"), 1) },
+            };
+            label.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 2, OffsetX = 0, OffsetY = 1, Opacity = 0.6 };
+        }
+        // справа у подписи резервируем место под значок внешней ссылки, но только у этой вкладки
+        var holder = new Border { Padding = new Thickness(8, 0, external ? 26 : 8, 0), Child = label };
+        var underline = new Border
+        {
+            Height = 3, VerticalAlignment = VerticalAlignment.Bottom, IsVisible = selected,
+            Background = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                GradientStops = { new GradientStop(Colors.Transparent, 0), new GradientStop(((ISolidColorBrush)AppTheme.Cur.TabUnderline).Color, 0.5), new GradientStop(Colors.Transparent, 1) },
+            },
+        };
+        // красное свечение на вкладке «Сервер», пока в логе сервера не замечена ошибка, которую
+        // пользователь ещё не видел (см. ServerManager.HasError/ClearError). Эффект вешаем на сам
+        // holder (рамку вокруг подписи «СЕРВЕР») — у него есть реальные пиксели текста, от которых
+        // DropShadowEffect действительно отбрасывает видимую тень; отдельный пустой прозрачный слой
+        // (как было раньше) ничего не рисует — Avalonia не от чего строить тень, свечения не видно.
+        // cell.Effect при этом трогает только HoverGlow (на наведении) — holder им не используется,
+        // так что два эффекта друг другу не мешают и могут гореть одновременно.
+        if (key == "server") AttachErrorGlow(holder);
+        var cell = new Grid { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
+        cell.Children.Add(holder);
+        cell.Children.Add(underline);
+        if (external)
+        {
+            // маленький значок «открывается в браузере» в правом верхнем углу слова, как в оригинале
+            var icon = new Avalonia.Controls.Shapes.Path
+            {
+                Data = Geometry.Parse("M0,3 L0,10 L7,10 L7,6 M4,0 L10,0 L10,6 M10,0 L4,6"),
+                Stroke = AppTheme.Cur.TabText, StrokeThickness = 1.2, Width = 11, Height = 11,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 28),
+            };
+            cell.Children.Add(icon);
+        }
+        cell.PointerPressed += (_, e) => { e.Handled = true; onClick(); }; // не даём шапке начать перетаскивание
+        cell.PointerEntered += (_, _) => { if (!AppTheme.Cur.MetalLabels) label.Foreground = AppTheme.Cur.TabActive; Sfx.Hover(); };
+        cell.PointerExited += (_, _) => { if (!AppTheme.Cur.MetalLabels) label.Foreground = selected ? AppTheme.Cur.TabActive : AppTheme.Cur.TabText; };
+        if (AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(cell, () => AppTheme.Cur.Glow);
+        Network.Register(key, cell, text);
+        Bio.Register(cell);
+        Grid.SetColumn(cell, col);
+        _tabs.Children.Add(cell);
+    }
+
+    /// <summary>Дышащее красное свечение вокруг подписи вкладки «Сервер» — включается, пока
+    /// ServerManager.HasError true, гасится сразу при ClearError() (пользователь открыл вкладку).
+    /// Обновляется по тому же LogChanged, что и сам лог — отдельного события не нужно. target — сама
+    /// рамка с текстом (holder), а не пустой слой: только так Avalonia есть от чего рисовать тень.</summary>
+    static void AttachErrorGlow(Border target)
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        var clock = Stopwatch.StartNew();
+        timer.Tick += (_, _) =>
+        {
+            var pulse = 0.55 + 0.45 * Math.Sin(clock.Elapsed.TotalSeconds * 2 * Math.PI * 1.1);
+            target.Effect = new DropShadowEffect { Color = Colors.Red, BlurRadius = 10 + 10 * pulse, OffsetX = 0, OffsetY = 0, Opacity = 0.75 + 0.25 * pulse };
+        };
+        void Sync()
+        {
+            if (ServerManager.HasError) { if (!timer.IsEnabled) timer.Start(); }
+            else { timer.Stop(); target.Effect = null; }
+        }
+        void OnLogChanged() => Dispatcher.UIThread.Post(Sync);
+        ServerManager.LogChanged += OnLogChanged;
+        target.DetachedFromVisualTree += (_, _) => { timer.Stop(); ServerManager.LogChanged -= OnLogChanged; };
+        Sync();
+    }
+
+    // ---------- уведомления ----------
+    public void Toast(string text, bool error = false)
+    {
+        _toastText.Text = text;
+        _toast.Background = error ? AppTheme.Cur.ToastErr : AppTheme.Cur.ToastOk;
+        _toast.IsVisible = true;
+        _toastTimer.Stop(); _toastTimer.Start();
+    }
+
+    void Busy(string? text)
+    {
+        _busy.IsVisible = text != null;
+        if (text != null) _busyText.Text = text;
+    }
+
+    // ---------- подключение ----------
+    public async Task ConnectAsync(ServerEntry server)
+    {
+        _connectCts?.Dispose();
+        _connectCts = new CancellationTokenSource();
+        var progress = new Progress<string>(t => Busy(t));
+        Busy(Loc.T("connecting"));
+        try
+        {
+            var err = await _st.ConnectAsync(server, progress, _connectCts.Token);
+            Busy(null);
+            if (err != null) { await Dialogs.Error(this, err); return; }
+            _st.S.Save();
+            ShowProfiles();
+        }
+        catch (OperationCanceledException) { Busy(null); }
+    }
+
+    public async Task LoginAsync(MiniProfile p)
+    {
+        Busy(Loc.T("connecting"));
+        try
+        {
+            if (!await _st.Api!.LoginAsync(p.Username)) { Busy(null); await Dialogs.Error(this, Loc.T("errLogin")); return; }
+            var full = await _st.Api.ProfileAsync(p.Username) ?? p;
+            if (string.IsNullOrWhiteSpace(full.ProfileId)) full.ProfileId = p.ProfileId;
+            _st.Active = full;
+            _st.S.PreferredServerId = _st.Server!.Id;
+            _st.S.PreferredProfile = p.Username;
+            _st.S.Save();
+            Busy(null);
+            _st.Notify();
+            ShowGame();
+        }
+        catch (Exception ex) { Busy(null); Log.Error("Login", ex); await Dialogs.Error(this, ex.Message); }
+    }
+
+    public async Task ReloadActiveAsync()
+    {
+        if (_st.Active == null || _st.Api == null) return;
+        try
+        {
+            var id = _st.Active.ProfileId;
+            _st.Active = await _st.Api.ProfileAsync(_st.Active.Username) ?? _st.Active;
+            if (string.IsNullOrWhiteSpace(_st.Active.ProfileId)) _st.Active.ProfileId = id;
+            if (_tab == "player") ShowProfile(); else { BuildNav(); Tray?.Rebuild(); }
+        }
+        catch (Exception ex) { await Dialogs.Error(this, ex.Message); }
+    }
+
+    /// <summary>Автоподключение к последнему профилю (если включено в настройках).</summary>
+    public async Task AutoConnectAsync()
+    {
+        var s = _st.S;
+        if (!s.AutoConnectLastProfile || s.PreferredServerId == 0 || string.IsNullOrEmpty(s.PreferredProfile)) return;
+        var server = s.Servers.FirstOrDefault(x => x.Id == s.PreferredServerId);
+        if (server == null) return;
+
+        _connectCts = new CancellationTokenSource();
+        Busy(Loc.T("connecting"));
+        try
+        {
+            var err = await _st.ConnectAsync(server, new Progress<string>(t => Busy(t)), _connectCts.Token);
+            if (err != null) { Busy(null); Toast(Loc.T("autoConnectFail", err), true); return; }
+            var p = _st.Profiles.FirstOrDefault(x => x.Username == s.PreferredProfile);
+            Busy(null);
+            if (p == null) { Toast(Loc.T("autoProfileMissing"), true); ShowProfiles(); return; }
+            await LoginAsync(p);
+        }
+        catch (OperationCanceledException) { Busy(null); }
+    }
+
+    // ---------- игра ----------
+    public async Task StartGameAsync(bool wipe)
+    {
+        var p = _st.Active;
+        if (p == null || _st.Api == null || _st.Server == null || _gameRunning) return;
+
+        if (wipe)
+        {
+            if (!await Dialogs.Confirm(this, Loc.T("wipeTitle"), Loc.T("wipeWarn", p.HasCharacter ? p.Nickname : p.Username), Loc.T("wipeConfirm"), Loc.T("cancel"), danger: true)) return;
+            Busy(Loc.T("wipeTitle"));
+            try
+            {
+                var ok = await _st.Api.WipeAsync(p.Username, p.Edition);
+                Busy(null);
+                if (!ok) { await Dialogs.Error(this, Loc.T("errWipe")); return; }
+                var id = p.ProfileId;
+                _st.Active = await _st.Api.ProfileAsync(p.Username) ?? p;
+                if (string.IsNullOrWhiteSpace(_st.Active.ProfileId)) _st.Active.ProfileId = id;
+            }
+            catch (Exception ex) { Busy(null); await Dialogs.Error(this, ex.Message); return; }
+        }
+
+        if (_st.S.ToolMode == ToolService.ModeBeforeGame && ToolService.IsConfigured(_st.S))
+        {
+            var terr = ToolService.Start(_st.S);
+            if (terr != null) Toast(Loc.T("toolErr", ToolService.DisplayName(_st.S), terr), true);
+        }
+
+        var (error, proc, warning) = GameService.Start(_st.S, _st.Server, string.IsNullOrWhiteSpace(p.ProfileId) ? p.Username : p.ProfileId, _st.SptVersion);
+        if (error != null || proc == null) { await Dialogs.Error(this, error ?? "?"); return; }
+
+        if (warning != null) Toast(warning, true);
+        Log.Note($"Игра запущена (pid {proc.Id}); свернуть лаунчер: {_st.S.MinimizeOnLaunch}; закрыть лаунчер: {_st.S.CloseOnGameStart}.");
+        var startedAt = DateTime.Now;
+        SetGameRunning(true);
+        if (_st.S.CloseOnGameStart) { ExitApp(); return; }
+        if (_st.S.MinimizeOnLaunch) WindowState = WindowState.Minimized;
+        if (warning == null) Toast(Loc.T("gameRunning"));
+        StartFpsOverlay(proc.Id);
+        await Task.Run(() => { try { proc.WaitForExit(); } catch { } });
+        StopFpsOverlay();
+        SetGameRunning(false);
+        Log.Note($"Игра завершилась через {(DateTime.Now - startedAt).TotalSeconds:F0} с; окно лаунчера возвращено.");
+        if (_st.S.ToolMode == ToolService.ModeBeforeGame && _st.S.ToolCloseWithGame) ToolService.Stop();
+        WindowState = WindowState.Normal;
+        Show(); Activate();
+        await ReloadActiveAsync(); // подтянуть новый уровень/статистику
+    }
+
+    // ---------- язык / трей / выход ----------
+    public void ApplyLanguage()
+    {
+        BuildNav();
+        Tray?.Rebuild();
+        Navigate(_page);
+    }
+
+    public void ShowFromTray()
+    {
+        Log.Note("Окно показано (трей или повторный запуск).");
+        Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    public void ExitApp() { RealExit = true; Close(); }
+
+    void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        var s = _st.S;
+        if (!RealExit && s.CloseToTray && !_gameRunning)
+        {
+            Log.Note("Окно скрыто в трей (закрытие окна при включённом «Крестик сворачивает в трей»).");
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        Log.Note($"Закрытие окна: выход (RealExit={RealExit}).");
+        if (WindowState == WindowState.Normal)
+        {
+            s.WindowX = Position.X; s.WindowY = Position.Y;
+        }
+        s.Save();
+        Tray?.Dispose();
+        if (s.StopServerOnExit) ServerManager.Stop();
+        // «перед игрой» привязана к игре, остальные режимы — к лаунчеру
+        if (s.ToolCloseWithGame && s.ToolMode != ToolService.ModeBeforeGame) ToolService.Stop();
+        StopFpsOverlay(); // на случай если лаунчер закрыли, пока игра (и счётчик FPS) ещё работает
+    }
+}

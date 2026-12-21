@@ -1,0 +1,94 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SPT_Launcher</AssemblyName>
+    <RootNamespace>SptLauncher</RootNamespace>
+    <Version>3.9.9</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>assets/app.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <!-- кладём нативные DLL (Skia, HarfBuzz, ANGLE) внутрь exe: он распакует их при первом запуске -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <EmbeddedResource Include="assets/logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="assets/icon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="assets/launcher_icon.png" LogicalName="launcher_icon.png" />
+    <EmbeddedResource Include="assets/bg_default.jpg" LogicalName="bg_default.jpg" />
+    <EmbeddedResource Include="assets/bg_orange.jpg" LogicalName="bg_orange.jpg" />
+    <EmbeddedResource Include="assets/bg_blue.jpg" LogicalName="bg_blue.jpg" />
+    <EmbeddedResource Include="assets/bg_black.jpg" LogicalName="bg_black.jpg" />
+    <EmbeddedResource Include="assets/bg_white.jpg" LogicalName="bg_white.jpg" />
+    <EmbeddedResource Include="assets/queue_ready.wav" LogicalName="queue_ready.wav" />
+    <EmbeddedResource Include="assets/volume_check.wav" LogicalName="volume_check.wav" />
+    <EmbeddedResource Include="assets/banner_eft.jpg" LogicalName="banner_eft.jpg" />
+    <EmbeddedResource Include="assets/banner_spmod.jpg" LogicalName="banner_spmod.jpg" />
+    <EmbeddedResource Include="assets/banner_profile.jpg" LogicalName="banner_profile.jpg" />
+    <EmbeddedResource Include="assets/eft_logo.png" LogicalName="eft_logo.png" />
+    <EmbeddedResource Include="assets/discord.jpg" LogicalName="discord.jpg" />
+    <EmbeddedResource Include="assets/bg_terragroup.jpg" LogicalName="bg_terragroup.jpg" />
+    <EmbeddedResource Include="assets/logo_terragroup.png" LogicalName="logo_terragroup.png" />
+    <EmbeddedResource Include="assets/logo_tg_big.png" LogicalName="logo_tg_big.png" />
+    <EmbeddedResource Include="assets/bg_biohazard.jpg" LogicalName="bg_biohazard.jpg" />
+    <EmbeddedResource Include="assets/sidebar_steel.jpg" LogicalName="sidebar_steel.jpg" />
+    <EmbeddedResource Include="assets/banner_bio_eft.jpg" LogicalName="banner_bio_eft.jpg" />
+    <EmbeddedResource Include="assets/banner_bio_spmod.jpg" LogicalName="banner_bio_spmod.jpg" />
+    <EmbeddedResource Include="assets/banner_bio_profile.jpg" LogicalName="banner_bio_profile.jpg" />
+    <EmbeddedResource Include="assets/logo_bio.png" LogicalName="logo_bio.png" />
+    <EmbeddedResource Include="assets/eft_logo_bio.png" LogicalName="eft_logo_bio.png" />
+    <EmbeddedResource Include="assets/bg_blackdivision.jpg" LogicalName="bg_blackdivision.jpg" />
+    <EmbeddedResource Include="assets/sidebar_steel_bd.jpg" LogicalName="sidebar_steel_bd.jpg" />
+    <EmbeddedResource Include="assets/logo_bd.png" LogicalName="logo_bd.png" />
+    <EmbeddedResource Include="assets/scorpio_badge.png" LogicalName="scorpio_badge.png" />
+    <EmbeddedResource Include="assets/banner_bd_eft.jpg" LogicalName="banner_bd_eft.jpg" />
+    <EmbeddedResource Include="assets/banner_bd_spmod.jpg" LogicalName="banner_bd_spmod.jpg" />
+    <EmbeddedResource Include="assets/banner_bd_profile.jpg" LogicalName="banner_bd_profile.jpg" />
+    <EmbeddedResource Include="assets/server_bd_off.jpg" LogicalName="server_bd_off.jpg" />
+    <EmbeddedResource Include="assets/server_bd_on.jpg" LogicalName="server_bd_on.jpg" />
+    <EmbeddedResource Include="assets/profi_bd_off.jpg" LogicalName="profi_bd_off.jpg" />
+    <EmbeddedResource Include="assets/profi_bd_on.jpg" LogicalName="profi_bd_on.jpg" />
+    <EmbeddedResource Include="assets/title_blackdivision.png" LogicalName="title_blackdivision.png" />
+    <EmbeddedResource Include="assets/frame_bd_soldier.png" LogicalName="frame_bd_soldier.png" />
+    <EmbeddedResource Include="assets/frame_console.png" LogicalName="frame_console.png" />
+    <EmbeddedResource Include="assets/frame_fps_tech.png" LogicalName="frame_fps_tech.png" />
+    <EmbeddedResource Include="assets/frame_fps_bolts.png" LogicalName="frame_fps_bolts.png" />
+    <EmbeddedResource Include="assets/frame_fps_bolts_glow.png" LogicalName="frame_fps_bolts_glow.png" />
+    <EmbeddedResource Include="assets/play_en.jpg" LogicalName="play_en.jpg" />
+    <EmbeddedResource Include="assets/play_ru.jpg" LogicalName="play_ru.jpg" />
+    <EmbeddedResource Include="assets/launched_en.jpg" LogicalName="launched_en.jpg" />
+    <EmbeddedResource Include="assets/launched_ru.jpg" LogicalName="launched_ru.jpg" />
+    <EmbeddedResource Include="assets/server_off.jpg" LogicalName="server_off.jpg" />
+    <EmbeddedResource Include="assets/server_on.jpg" LogicalName="server_on.jpg" />
+    <EmbeddedResource Include="assets/profil_off.jpg" LogicalName="profil_off.jpg" />
+    <EmbeddedResource Include="assets/profil_on.jpg" LogicalName="profil_on.jpg" />
+    <!-- Заготовки sptSettings-файлов (валидный JSON, который игра уже умеет читать/писать) — на
+         случай, когда человек открывает «Настройки игры» ДО первого запуска клиента, то есть пока
+         сама игра ещё ни разу не создала эти файлы. См. GameSettingsPage/Assets.GetText. -->
+    <EmbeddedResource Include="assets/default_game_settings/Game.ini" LogicalName="gs_Game.ini" />
+    <EmbeddedResource Include="assets/default_game_settings/Graphics.ini" LogicalName="gs_Graphics.ini" />
+    <EmbeddedResource Include="assets/default_game_settings/Sound.ini" LogicalName="gs_Sound.ini" />
+    <EmbeddedResource Include="assets/default_game_settings/PostFx.ini" LogicalName="gs_PostFx.ini" />
+    <EmbeddedResource Include="assets/default_game_settings/Control.ini" LogicalName="gs_Control.ini" />
+    <!-- Встроенный PresentMon (Intel, ETW-трассировка вывода кадров) для счётчика FPS поверх игры —
+         извлекается на диск при первом использовании (Assets.ExtractTool), см. FpsMonitor. -->
+    <EmbeddedResource Include="assets/tools/PresentMon-2.6.1-x64.exe" LogicalName="PresentMon-2.6.1-x64.exe" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.2" />
+    <!-- Полноценный пикер цвета (спектр + хекс + RGB) для страницы настроек NicknameIcon —
+         см. NicknameIconSettingsPage/ColorView. Не входит в основной Avalonia-пакет
+         (специально вынесен отдельно разработчиками из-за размера), поэтому подключаем явно. -->
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="11.3.2" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+# .NET build output
+bin/
+obj/
+publish/
+out/
+
+# user-local
+*.user
+*.suo
+
+# OS junk
+.DS_Store
+Thumbs.db
