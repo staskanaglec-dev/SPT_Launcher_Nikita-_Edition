@@ -3,6 +3,7 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Одна цветовая тема оформления.</summary>
+/// <remarks>EN: A single visual color theme.</remarks>
 public sealed class ThemeDef
 {
     public string Key = "", Ru = "", En = "";
@@ -10,30 +11,40 @@ public sealed class ThemeDef
     public string BgResource = "bg_default.jpg";
 
     // основные
+    // EN: core colors
     public IBrush Bg = Brushes.Black, Sidebar = Brushes.Black, SidebarBorder = Brushes.Black, Panel = Brushes.Black, Panel2 = Brushes.Black, Line = Brushes.Gray;
     public IBrush Accent = Brushes.White, Link = Brushes.White, Danger = Brushes.Red, Muted = Brushes.Gray, Fg = Brushes.White, Ok = Brushes.Green, Warn = Brushes.Orange, BtnText = Brushes.Black;
     public IBrush AccentGradient = Brushes.White;
     // панель, шапка, мелочи
+    // EN: panel, header, misc small details
     public IBrush SideSelLine = Brushes.White, SideSelText = Brushes.White, SideText = Brushes.Gray, SideTextOff = Brushes.DimGray, Divider = Brushes.Gray, HeaderLine = Brushes.Gray;
     public IBrush TabText = Brushes.White, TabActive = Brushes.White, WinBtn = Brushes.White, WinBtnHover = Brushes.Gray, ToastOk = Brushes.Black, ToastErr = Brushes.Black;
     public IBrush Busy = Brushes.Black, AvatarBorder = Brushes.Gray, SideBtn = Brushes.Black, SideBtnSel = Brushes.Black, TabUnderline = Brushes.White;
     public IBrush Hot = new SolidColorBrush(Color.Parse("#e0703a"));   // оранжево-красные значения (Издание, Сервер)
+    // EN: orange-red values (Edition, Server)
     public Color SideSelFrom, SideSelTo, Glow;
     // логотипы темы и «сеть» из связанных кнопок
+    // EN: theme logos and the "network" of linked buttons
     public string LogoResource = "logo.png", GameLogoResource = "eft_logo.png";
     public double LogoWidth = 112, GameLogoWidth = 410;
     public bool NetFx, BioFx;
     // доп. элементы для отдельных тем: свои иконки сайдбара, значок снизу слева, плашка кнопки «Играть»,
     // синее свечение на всех кнопках, чёрный дым при наведении на солдата
+    // EN: extra elements for individual themes: custom sidebar icons, a badge at the bottom left, a "Play" button plate,
+    // a blue glow on all buttons, black smoke on hovering the soldier
     public string IconServerBase = "server", IconProfileBase = "profil", SidebarBadge = "";
     public bool PlayPlate, GlowAllButtons, SmokeFx;
     // сплошная металлическая окантовка по всему периметру окна; компактные квадратные значки вместо
     // широких строк в сайдбаре; «гравированный» металлический стиль подписей вкладок; отдельный,
     // всегда видимый слой бойца на фоне (не пропадает при смене фоновой картинки в настройках)
+    // EN: a solid metallic border around the whole window perimeter; compact square icons instead of
+    // wide rows in the sidebar; an "engraved" metallic style for tab labels; a separate,
+    // always-visible soldier background layer (doesn't disappear when the background image is changed in settings)
     public bool FrameFx, CompactSidebar, MetalLabels;
     public string TitleImage = "";
     public string SidebarImage = "";
     /// <summary>Отступ содержимого левой панели от декоративной рамки картинки (px): лого, «Серверы», «Профили» не должны стоять на кромке.</summary>
+    /// <remarks>EN: Padding of the left panel's content from the decorative frame image (px): the logo, "Servers", "Profiles" must not sit on the edge.</remarks>
     public double SidebarPadLeft, SidebarPadTop, SidebarPadBottom;
     public string Banner1 = "banner_eft.jpg", Banner2 = "banner_spmod.jpg", Banner3 = "banner_profile.jpg";
     public double GameLogoTop = 484;
@@ -54,6 +65,7 @@ public static class AppTheme
     public static readonly ThemeDef[] All =
     {
         // как в лаунчере Battlestate (бирюзово-тёмный + бежевая кнопка)
+        // EN: like the Battlestate launcher (teal-dark + beige button)
         new()
         {
             Key = "default", Ru = "Стандартная", En = "Default", Light = false, BgResource = "bg_default.jpg",
@@ -111,6 +123,7 @@ public static class AppTheme
             Hot = B("#c4501a"),
         },
         // корпорация TerraGroup из Escape from Tarkov: белый/ледяной фон, глубокий синий, «сеть» из связанных кнопок
+        // EN: the TerraGroup corporation from Escape from Tarkov: white/icy background, deep blue, a "network" of linked buttons
         new()
         {
             Key = "terragroup", Ru = "Terragroup", En = "Terragroup", Light = true, BgResource = "bg_terragroup.jpg",
@@ -126,6 +139,7 @@ public static class AppTheme
             Hot = B("#1e4fb5"),
         },
         // Biohazard: токсично-зелёная слизь, стальная плита, жёлтый «знак опасности»; зелёные элементы испаряются при наведении
+        // EN: Biohazard: toxic-green slime, a steel plate, a yellow "hazard sign"; green elements evaporate on hover
         new()
         {
             Key = "biohazard", Ru = "Biohazard", En = "Biohazard", Light = false, BgResource = "bg_biohazard.jpg",
@@ -144,12 +158,16 @@ public static class AppTheme
             Hot = B("#e8c52a"),
         },
         // Black Division: холодная сталь, синие акценты и подсветка, чёрный дым у фигуры бойца на фоне
+        // EN: Black Division: cold steel, blue accents and highlights, black smoke by the soldier figure in the background
         new()
         {
             Key = "blackdivision", Ru = "Black Division", En = "Black Division", Light = false, BgResource = "bg_blackdivision.jpg",
             // SidebarImage больше не нужен: панель сайдбара теперь часть общей присланной рамки на всё
             // окно (MainWindow делает _sideBorder.Background прозрачным для FrameFx, чтобы она была видна).
+            // EN: SidebarImage is no longer needed: the sidebar panel is now part of the overall supplied frame covering
+            // the whole window (MainWindow makes _sideBorder.Background transparent for FrameFx so it's visible).
             SidebarPadLeft = 54, SidebarPadTop = 60, SidebarPadBottom = 74, // было 36 — эмблема-щит (SidebarBadge) поднята на ~1см (38px) вверх
+            // EN: was 36 — the shield badge (SidebarBadge) was moved up ~1cm (38px)
             LogoResource = "logo_bd.png", LogoWidth = 132, GameLogoResource = "", GameLogoWidth = 0,
             Banner1 = "banner_bd_eft.jpg", Banner2 = "banner_bd_spmod.jpg", Banner3 = "banner_bd_profile.jpg",
             IconServerBase = "server_bd", IconProfileBase = "profi_bd", SidebarBadge = "scorpio_badge.png",
@@ -161,6 +179,7 @@ public static class AppTheme
             AccentGradient = Grad("#1f78c4", "#6fc3ff"),
             SideSelLine = B("#3fa9f5"), SideSelText = B("#d8eeff"), SideText = B("#9aa3aa"), SideTextOff = B("#4c545a"), Divider = B("#3a4248"), HeaderLine = B("#454d53"),
             // надписи вкладок — серые, как просили, а не цветные
+            // EN: tab labels — gray, as requested, not colored
             TabText = B("#aab2b8"), TabActive = B("#e8edf1"), WinBtn = B("#c7d0d6"), WinBtnHover = B("#232a2f"), ToastOk = B("#f0142024"), ToastErr = B("#f0401c1c"),
             Busy = B("#cc07080a"), AvatarBorder = B("#4b545b"), SideBtn = B("#15181b"), SideBtnSel = B("#20262a"), TabUnderline = B("#6fc3ff"),
             SideSelFrom = Color.Parse("#203038"), SideSelTo = Color.Parse("#101214"), Glow = Color.Parse("#3fa9f5"),

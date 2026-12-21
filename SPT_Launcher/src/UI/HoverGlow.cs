@@ -15,10 +15,22 @@ namespace SptLauncher;
 ///  — lightning — ровное дежурное свечение время от времени прерывается резкой яркой вспышкой-разрядом.
 /// Цвет — свой из настроек (Settings.FxColor), если задан, иначе цвет темы (переданный сюда как color()).
 /// </summary>
+/// <remarks>
+/// EN:
+/// An animated glow highlighting an element on hover: it lights up, then plays one of four styles
+/// (Settings → Effects → "Hover style"), fading out when the mouse leaves:
+///  — pulse (default, as before) — a steady breathing glow;
+///  — wave — the glow shimmers, shifting left then right and back;
+///  — glitch — short jolts of a slight shift of the button itself are added to the glow;
+///  — lightning — a steady standby glow occasionally interrupted by a sharp bright flash-discharge.
+/// The color is the custom one from settings (Settings.FxColor) if set, otherwise the theme's color (passed in as color()).
+/// </remarks>
 public static class HoverGlow
 {
     // один и тот же элемент могли попросить подсветить дважды (например, кнопка «Играть» всегда,
     // плюс общая подсветка всех кнопок в теме) — вешаем обработчики только один раз
+    // EN: the same element could be asked to be highlighted twice (e.g. the "Play" button always,
+    // plus the shared highlight of all buttons in the theme) — we attach the handlers only once
     static readonly ConditionalWeakTable<Control, object> Attached = new();
 
     static Color ResolveColor(Func<Color> fallback)
@@ -39,15 +51,18 @@ public static class HoverGlow
         var shake = new TranslateTransform();
         target.RenderTransform = shake;
         double level = 0;          // 0..1 — насколько разгорелось
+        // EN: 0..1 — how much it has lit up
         bool hovering = false;
         double last = 0;
         double nextBurstAt = 0, burstUntil = -1;   // для glitch/lightning — случайные короткие вспышки
+        // EN: for glitch/lightning — random short flashes
 
         timer.Tick += (_, _) =>
         {
             var now = clock.Elapsed.TotalSeconds;
             var dt = Math.Min(now - last, 0.1); last = now;
             // PointerExited может не прийти (окно свернули, открылся диалог) — тогда без этой проверки свечение мигало бы вечно
+            // EN: PointerExited might not fire (window minimized, a dialog opened) — without this check the glow would flicker forever
             if (hovering && !target.IsPointerOver) hovering = false;
             level = Math.Clamp(level + (hovering ? dt / 0.22 : -dt / 0.28), 0, 1);
 
@@ -63,12 +78,14 @@ public static class HoverGlow
             fx ??= new DropShadowEffect { OffsetX = 0, OffsetY = 0 };
             fx.Color = col;
             shake.X = 0; shake.Y = 0; // по умолчанию без сдвига — включают только glitch/lightning ниже
+            // EN: no shift by default — only turned on by glitch/lightning below
 
             switch (AppState.I.S.HoverStyle)
             {
                 case "wave":
                 {
                     // переливается слева направо и обратно: смещение свечения качается синусом
+                    // EN: shimmers left to right and back: the glow's offset oscillates sinusoidally
                     const double period = 1.6;
                     var w = Math.Max(target.Bounds.Width, 40);
                     var phase = Math.Sin(now * 2 * Math.PI / period);
@@ -80,6 +97,7 @@ public static class HoverGlow
                 case "glitch":
                 {
                     // ровный дежурный накал + короткие рывки смещения самой кнопки
+                    // EN: steady standby glow + short jolts of the button itself shifting
                     if (now >= nextBurstAt)
                     {
                         burstUntil = now + 0.08 + rng.NextDouble() * 0.09;
@@ -98,6 +116,7 @@ public static class HoverGlow
                 case "lightning":
                 {
                     // ровное дежурное свечение, которое время от времени прерывается яркой вспышкой-разрядом
+                    // EN: a steady standby glow that is occasionally interrupted by a bright flash-discharge
                     if (now >= nextBurstAt)
                     {
                         burstUntil = now + 0.07 + rng.NextDouble() * 0.07;
@@ -114,6 +133,7 @@ public static class HoverGlow
                     break;
                 }
                 default: // pulse — как и раньше, ровное дыхание ~1.4 Гц
+                // EN: pulse — as before, a steady breathing at ~1.4 Hz
                 {
                     var pulse = 0.5 + 0.5 * Math.Sin(now * 2 * Math.PI * 1.4);
                     fx.BlurRadius = level * (16 + 16 * pulse);
@@ -127,8 +147,10 @@ public static class HoverGlow
         target.PointerEntered += (_, _) =>
         {
             if (AppState.I.S.EffectsAllOff) return; // глобальный выключатель (Настройки → Эффекты) — свечение вообще не разжигаем
+            // EN: a global toggle (Settings → Effects) — the glow isn't lit at all
             hovering = true;
             fx = null;               // цвет темы/настроек мог смениться — создаём эффект заново
+            // EN: the theme/settings color may have changed — recreate the effect
             nextBurstAt = 0; burstUntil = -1;
             if (!timer.IsEnabled) { last = clock.Elapsed.TotalSeconds; timer.Start(); }
         };

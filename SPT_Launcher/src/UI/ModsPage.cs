@@ -21,6 +21,21 @@ namespace SptLauncher;
 /// - клиентский мод (dll) переименовывается Plugin.dll «in/out» .disabled
 ///   (BepInEx грузит только файлы с расширением .dll).
 /// </summary>
+/// <remarks>EN: The "Mods" sub-tab under "Servers" (see ServersPage): a list of server mods
+/// (folders with package.json in user/mods for SPT.Server.exe) and client mods (*.dll in BepInEx/plugins
+/// in the game folder), with an on/off toggle for each.
+///
+/// Only available for what is actually present on this machine — the server list in the launcher is
+/// just addresses (host:port, see ServerEntry); an external/network server has no files accessible here.
+/// That's why server mods are checked via the local SPT.Server.exe (ServerManager.FindExe), while client
+/// mods are checked via the game folder (Settings.ResolveGameDir), not via the selected server entry.
+///
+/// Toggling on/off is the usual trick for this ecosystem that doesn't touch the mod's code:
+/// - a server mod (folder) is moved between user/mods and the sibling user/mods.disabled
+///   (the server only scans user/mods on startup);
+/// - a client mod (dll) gets Plugin.dll renamed "in/out" of .disabled
+///   (BepInEx only loads files with the .dll extension).
+/// </remarks>
 public static class ModsPage
 {
     sealed class ModRow
@@ -32,6 +47,8 @@ public static class ModsPage
 
         /// <summary>Необязательная кнопка-шестерёнка у строки мода — свой редактор конфига
         /// (сейчас есть только для NicknameIcon, см. NicknameIconSettingsPage).</summary>
+        /// <remarks>EN: Optional gear button next to a mod row — its own config editor
+        /// (currently only present for NicknameIcon, see NicknameIconSettingsPage).</remarks>
         public Action? Settings;
     }
 
@@ -48,6 +65,7 @@ public static class ModsPage
     }
 
     // ---------- серверные моды (user/mods у SPT.Server.exe) ----------
+    // EN: ---------- server mods (user/mods for SPT.Server.exe) ----------
 
     static Control BuildServerSection(Action refresh, MainWindow w)
     {
@@ -123,10 +141,12 @@ public static class ModsPage
             }
         }
         catch { /* битый/отсутствующий package.json — просто покажем имя папки */ }
+        /* EN: broken/missing package.json — just show the folder name */
         return (name, sub);
     }
 
     // ---------- клиентские моды (BepInEx/plugins в папке игры) ----------
+    // EN: ---------- client mods (BepInEx/plugins in the game folder) ----------
 
     static Control BuildClientSection(Action refresh, MainWindow w)
     {
@@ -170,6 +190,8 @@ public static class ModsPage
                 },
                 // Пока единственный мод со своим редактором конфига прямо в лаунчере —
                 // остальные моды просто не получают шестерёнку (Settings остаётся null).
+                // EN: Currently the only mod with its own config editor right in the launcher —
+                // other mods simply don't get a gear button (Settings stays null).
                 Settings = string.Equals(name, "NicknameIcon", StringComparison.OrdinalIgnoreCase)
                     ? () => w.ShowNicknameIconSettings(gameDir, () => w.ShowServers())
                     : null,
@@ -185,6 +207,7 @@ public static class ModsPage
     }
 
     // ---------- общие мелочи ----------
+    // EN: ---------- shared helpers ----------
 
     static Control Row(ModRow m)
     {

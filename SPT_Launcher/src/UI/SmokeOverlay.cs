@@ -12,6 +12,10 @@ namespace SptLauncher;
 /// и рассеивается чёрно-серый дым. Устроено так же, как испарения в Biohazard (BioOverlay),
 /// только цвет тёмный и триггер — один участок фона (боец), а не каждая кнопка.
 /// </summary>
+/// <remarks>EN: Dark smoke for the Black Division theme: hovering the fighter figure on the background makes
+/// black-gray smoke rise and dissipate around it. Built the same way as the vapor in Biohazard (BioOverlay),
+/// just with a dark color and triggered by one background area (the fighter) instead of every button.
+/// </remarks>
 public sealed class SmokeOverlay : Control
 {
     struct Puff { public double X, Y, Vx, Vy, Age, Life, S0, S1, Seed; public int Tone; }
@@ -27,6 +31,8 @@ public sealed class SmokeOverlay : Control
 
     // у Black Division дымовые гранаты именно с чёрным дымом (в отличие от обычного серого) — тона
     // должны читаться как чёрный дым, а не серая дымка
+    // EN: Black Division's smoke grenades specifically give off black smoke (as opposed to regular gray) — the tones
+    // should read as black smoke, not gray haze
     static readonly IBrush[] Tones =
     {
         Soft("#0a0a0b"), Soft("#030304"), Soft("#17181a"),
@@ -59,6 +65,7 @@ public sealed class SmokeOverlay : Control
     }
 
     /// <summary>Регистрирует область (обычно прозрачный Border поверх фигуры бойца), от которой поднимается дым при наведении.</summary>
+    /// <remarks>EN: Registers an area (usually a transparent Border over the fighter figure) that smoke rises from when hovered.</remarks>
     public void Register(Control c)
     {
         if (_attached.TryGetValue(c, out _)) return;
@@ -81,12 +88,16 @@ public sealed class SmokeOverlay : Control
         // раньше дым вылетал с трёх кромок прямоугольника (верх+лево+право) — визуально складывался в
         // букву «П». Вместо этого равномерно по площади мягкого эллипса за спиной бойца: без острых
         // краёв, без намёка на прямоугольник.
+        // EN: smoke used to shoot out from three edges of the rectangle (top+left+right) — visually
+        // forming the letter "P" (as in "П"). Instead, now it's evenly spread over the area of a soft ellipse
+        // behind the fighter: no sharp edges, no hint of a rectangle.
         var cx = r.Left + r.Width * 0.50;
         var cy = r.Top + r.Height * 0.42;
         var rx = r.Width * 0.55;
         var ry = r.Height * 0.52;
         var ang = _rnd.NextDouble() * Math.PI * 2;
         var rad = Math.Sqrt(_rnd.NextDouble()); // равномерная по площади выборка внутри эллипса
+        // EN: area-uniform sampling inside the ellipse
         var x = cx + Math.Cos(ang) * rx * rad;
         var y = cy + Math.Sin(ang) * ry * rad;
         _puffs.Add(new Puff

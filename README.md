@@ -1,5 +1,7 @@
 # SPT Tools — NicknameIcon + SPT Launcher
 
+*[Read this in English](./README.en.md)*
+
 Исходный код двух связанных проектов для Escape from Tarkov / SPT:
 
 - **[`NicknameIcon/`](./NicknameIcon)** — клиентский BepInEx/IL2CPP/Harmony-мод для SPT 5.0.0 (BLEEDINGEDGE, EFT 1.3.5.1, Unity 6000.x): раскрашивает/анимирует ник игрока в игре (одноцветно, градиентом или по буквам; эффекты Rainbow/Pulse/Wave/Scroll/Sparkle/Glitch/Bounce), добавляет обводку/свечение/тень вокруг букв, подменяет значок уровня/жетона рядом с ником и умеет полностью выключаться одной кнопкой.

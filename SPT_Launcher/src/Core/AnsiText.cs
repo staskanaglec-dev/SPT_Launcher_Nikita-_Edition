@@ -18,6 +18,20 @@ namespace SptLauncher;
 /// Обычные 16-цветные коды тоже поддержаны — как запасной вариант для систем, где сервер
 /// запущен в режиме, не умеющем в truecolor (там Serilog сам падает на них).
 /// </summary>
+/// <remarks>
+/// EN: Parses ANSI SGR color codes (\x1b[...m) that SPT.Server.exe itself writes to its stdout
+/// (as in the original console window), and turns log lines into Avalonia Inlines with the same
+/// colors — instead of either showing garbage escape characters as text, or
+/// discoloring the whole log to a single launcher theme color.
+///
+/// IMPORTANT: the server doesn't color the console with plain 16-color codes (30-37/90-97), but through
+/// a logging library (Serilog), which sends 24-bit truecolor — "\x1b[38;2;R;G;Bm" —
+/// and occasionally a 256-color palette — "\x1b[38;5;Nm". These are composite codes: the numbers 38/2/R/G/B (or
+/// 38/5/N) come in one batch separated by ';' and must be parsed together, not individually — otherwise
+/// (as was the case in the first version of this file) R/G/B simply get lost and everything is colored with the theme color.
+/// Plain 16-color codes are also supported — as a fallback for systems where the server
+/// runs in a mode that doesn't support truecolor (there Serilog itself falls back to them).
+/// </remarks>
 public static class AnsiText
 {
     static readonly Regex Sgr = new("\u001b\\[([0-9;]*)m", RegexOptions.Compiled);
@@ -31,6 +45,7 @@ public static class AnsiText
     };
 
     // 256-цветная ANSI-палитра: 0-15 стандартные, 16-231 куб 6x6x6, 232-255 градации серого.
+    // EN: 256-color ANSI palette: 0-15 standard, 16-231 a 6x6x6 cube, 232-255 grayscale.
     static Color Palette256(int n)
     {
         if (n < 16) return Standard16[n];
@@ -48,6 +63,7 @@ public static class AnsiText
     static IBrush Solid(Color c) => new SolidColorBrush(c);
 
     /// <summary>Строит список Inline-ов (Run + LineBreak) для набора строк лога, сохраняя их цвет.</summary>
+    /// <remarks>EN: Builds a list of Inlines (Run + LineBreak) for a set of log lines, preserving their color.</remarks>
     public static List<Inline> Build(IReadOnlyList<string> lines, IBrush defaultFg)
     {
         var result = new List<Inline>();
@@ -87,6 +103,8 @@ public static class AnsiText
                     else if (c is >= 90 and <= 97) fg = Solid(Standard16[c - 90 + 8]);
                     // 1/22 (жирный), 40-49/100-107 (фон) и прочие SGR-коды сервер почти не использует
                     // для цвета текста — пропускаем, чтобы не портить уже определённый fg.
+                    // EN: 1/22 (bold), 40-49/100-107 (background) and other SGR codes are almost never used
+                    // by the server for text color — skip them so as not to break an already-determined fg.
                 }
             }
             if (pos < line.Length) result.Add(new Run(line.Substring(pos)) { Foreground = fg ?? defaultFg });

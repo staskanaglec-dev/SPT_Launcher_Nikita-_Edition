@@ -6,12 +6,14 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Маленькие значки, нарисованные геометрией (без шрифтов и файлов).</summary>
+/// <remarks>EN: Small icons drawn with geometry (no fonts or files).</remarks>
 public static class Icons
 {
     static Avalonia.Controls.Shapes.Path P(string data, IBrush stroke, double w, double h, double thick = 1.4, IBrush? fill = null)
         => new() { Data = Geometry.Parse(data), Stroke = stroke, StrokeThickness = thick, Fill = fill, Width = w, Height = h, Stretch = Stretch.None };
 
     /// <summary>Шестерёнка (настройки).</summary>
+    /// <remarks>EN: A gear (settings).</remarks>
     public static Control Gear(IBrush brush)
     {
         var c = new Canvas { Width = 18, Height = 18 };
@@ -27,6 +29,7 @@ public static class Icons
     }
 
     /// <summary>Палитра (смена темы): круг и три точки.</summary>
+    /// <remarks>EN: A palette (theme change): a circle and three dots.</remarks>
     public static Control Palette(IBrush brush)
     {
         var c = new Canvas { Width = 18, Height = 18 };
@@ -38,6 +41,8 @@ public static class Icons
 
     /// <summary>Три ползунка (настройки игры: графика/звук) — три горизонтальные линии с бегунками
     /// на разной высоте, в отличие от шестерёнки (Gear, настройки лаунчера).</summary>
+    /// <remarks>EN: Three sliders (game settings: graphics/sound) — three horizontal lines with knobs
+    /// at different heights, unlike the gear (Gear, launcher settings).</remarks>
     public static Control Sliders(IBrush brush)
     {
         var c = new Canvas { Width = 18, Height = 18 };
@@ -52,8 +57,10 @@ public static class Icons
     }
 
     /// <summary>Шеврон вниз ⌄.</summary>
+    /// <remarks>EN: A downward chevron ⌄.</remarks>
     public static Control Chevron(IBrush brush) => P("M0,0 L4,4 L8,0", brush, 9, 5, 1.6);
 
     /// <summary>Треугольник «играть».</summary>
+    /// <remarks>EN: A "play" triangle.</remarks>
     public static Control PlayTriangle(IBrush fill) => P("M0,0 L14,8 L0,16 Z", fill, 14, 16, 0, fill);
 }

@@ -3,6 +3,7 @@ using System.Diagnostics;
 namespace SptLauncher;
 
 /// <summary>Запуск внешней программы (например, редактора профиля) из лаунчера.</summary>
+/// <remarks>EN: Launching an external program (e.g. a profile editor) from the launcher.</remarks>
 public static class ToolService
 {
     public const string ModeButton = "button";
@@ -13,6 +14,7 @@ public static class ToolService
     static bool _startedByUs;
 
     /// <summary>Путь из настроек; если пусто — ищем phoenix-drx.exe рядом с лаунчером.</summary>
+    /// <remarks>EN: The path from settings; if empty — look for phoenix-drx.exe next to the launcher.</remarks>
     public static string? ResolvePath(Settings s)
     {
         if (!string.IsNullOrWhiteSpace(s.ToolPath)) return File.Exists(s.ToolPath) ? s.ToolPath : null;
@@ -35,6 +37,7 @@ public static class ToolService
     public static bool IsRunning => _proc is { HasExited: false };
 
     /// <summary>Возвращает текст ошибки или null. Если программа уже запущена — ничего не делает.</summary>
+    /// <remarks>EN: Returns the error text or null. If the program is already running — does nothing.</remarks>
     public static string? Start(Settings s)
     {
         var path = ResolvePath(s);
@@ -47,6 +50,7 @@ public static class ToolService
                 Arguments = s.ToolArgs ?? "",
                 WorkingDirectory = Path.GetDirectoryName(path)!,
                 UseShellExecute = true, // если у программы манифест «от администратора», Windows сама покажет запрос
+                // EN: if the program has an "as administrator" manifest, Windows will show the prompt itself
             };
             _proc = Process.Start(psi);
             _startedByUs = _proc != null;
@@ -60,6 +64,7 @@ public static class ToolService
     }
 
     /// <summary>Закрывает программу, только если её запустили мы.</summary>
+    /// <remarks>EN: Closes the program, but only if we are the ones who started it.</remarks>
     public static void Stop()
     {
         try

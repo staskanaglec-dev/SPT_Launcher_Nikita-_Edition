@@ -3,6 +3,7 @@ using Avalonia.Media.Imaging;
 namespace SptLauncher;
 
 /// <summary>Аватар игрока: последняя по номеру картинка из SPT_Runtime\user\sptappdata\live\PlayerIcons.</summary>
+/// <remarks>EN: Player avatar: the image with the highest number from SPT_Runtime\user\sptappdata\live\PlayerIcons.</remarks>
 public static class PlayerIcon
 {
     static readonly string[] Exts = { ".png", ".jpg", ".jpeg", ".webp", ".bmp" };
@@ -11,6 +12,7 @@ public static class PlayerIcon
     static Bitmap? _cacheBmp;
 
     /// <summary>Ищет папку PlayerIcons рядом с лаунчером, сервером и игрой.</summary>
+    /// <remarks>EN: Looks for the PlayerIcons folder next to the launcher, the server, and the game.</remarks>
     public static string? FindDir(Settings s)
     {
         var roots = new List<string>();
@@ -35,6 +37,7 @@ public static class PlayerIcon
     }
 
     /// <summary>Файл с наибольшим числом в имени (108.png → 109.png); если чисел нет — самый новый по дате.</summary>
+    /// <remarks>EN: The file with the highest number in its name (108.png → 109.png); if there are no numbers, the most recently modified one.</remarks>
     public static string? FindLatest(string dir)
     {
         try
@@ -56,6 +59,7 @@ public static class PlayerIcon
     }
 
     /// <summary>Картинка для аватара или null, если папки/файлов нет. Файл читается целиком — он не блокируется.</summary>
+    /// <remarks>EN: The avatar image, or null if the folder/files don't exist. The file is read in full — it isn't kept locked.</remarks>
     public static Bitmap? GetLatest(Settings s)
     {
         var dir = FindDir(s);

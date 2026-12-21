@@ -54,6 +54,49 @@ namespace NicknameIcon;
 //
 // v0.9.0 — убрали массовый шпион (вернули стабильность), оставили только
 // точный Postfix на RecreateAttributeBars().
+// EN: Step 1 (v0.1.0-0.2.1) - patched EFT.Profile.Nickname (getter). The patch fired
+// and returned the correct name ('Tutor'), but the on-screen text didn't change.
+// 
+// v0.3.0 - a "spy" patch on ALL methods of EFT.UI.PlayerNamePanel showed: the panel
+// receives the nickname as a ready-made parameter in Set(bool, string, string, int, int, Enum) -
+// the third argument is the nickname.
+// 
+// v0.4.0 - a targeted Prefix on that Set(...) - worked on the
+// "Get ready", "Confirmation", "Raid ended" screens.
+// 
+// v0.5.0 - found, via ILSpy, a bunch more places with a Nickname/NickName property
+// (dog tag, chat, other players...) and patched them all via typeof(...) at
+// compile time. BUG: one (or several) of these types turned out to be
+// problematic for IL2CppInterop and hung the game's loading screen -
+// because typeof(X) resolves/wraps the type BEFORE Load() is even entered,
+// in the field's static initializer, which the try/catch inside Load()
+// simply doesn't get a chance to intercept.
+// 
+// v0.6.0 - same list of targets, but EACH type is resolved by string via
+// Type.GetType(...) inside a try/catch, one at a time. If some type
+// doesn't exist or breaks while resolving - we catch exactly that error and just
+// move on, without touching the other patches or hanging the game.
+// 
+// v0.7.0 - removed EFT.NextObservedPlayer.* from the list (it crashed the game). The game
+// stopped hanging. BUT: the nickname on the dog tag (EFT.UI.ItemSpecificationPanel) still
+// doesn't get appended, even though the log prints "OK patch" for DogTagComponentDescriptor.Nickname.
+// Reason: it's a [FieldAccessor] - ILSpy shows it as an IL2CPP.il2cpp_runtime_invoke(...)
+// proxy into native code, i.e. the UI never calls this getter as an ordinary managed method,
+// so Harmony physically has nothing to hook into.
+// 
+// v0.8.0 - a temporary DIAGNOSTIC "spy" patch (logging only,
+// nothing is mutated) on ALL methods of EFT.UI.ItemSpecificationPanel - the same way
+// PlayerNamePanel.Set was found in v0.3.0. Open the dog tag in-game, check the
+// log, look for which method/argument 'Tutor' shows up in.
+// RESULT: worked as diagnostics, but the mass patch (132 methods at once)
+// also hit two methods with a shared IL2CPP body - RecreateAttributeBars() and
+// ProcessCompactCells() - both started throwing ArgumentNullException (the stat
+// list became null), hence "5/90" instead of real values on the dog tag
+// screen. CONCLUSION: RecreateAttributeBars() is the method that builds the
+// NICKNAME/SIDE/LEVEL/STATUS strings. We'll patch ONLY it, surgically.
+// 
+// v0.9.0 - removed the mass spy patch (restored stability), kept only
+// the precise Postfix on RecreateAttributeBars().
 [BepInPlugin("com.stas.nicknameicon", "NicknameIcon", "1.10.33")]
 public class Plugin : BasePlugin
 {
@@ -63,10 +106,16 @@ public class Plugin : BasePlugin
     // обводка), теперь живёт в BepInEx-конфиге. Файл создаётся/лежит тут:
     // BepInEx/config/com.stas.nicknameicon.cfg — можно руками редактировать,
     // или через мод ConfigurationManager (F1/F12) прямо в игре.
+    // EN: v1.6.0 - everything that used to be hardcoded (suffix, rainbow, pulse,
+    // outline) now lives in the BepInEx config. The file is created/located here:
+    // BepInEx/config/com.stas.nicknameicon.cfg - can be edited by hand,
+    // or through the ConfigurationManager mod (F1/F12) right in the game.
     internal static ConfigEntry<string> SuffixConfig;
     // v1.10.33 — Стасян попросил кнопку "выключить мод полностью" прямо на странице настроек.
+    // EN: v1.10.33 - Stasyan asked for a "fully disable the mod" button right on the settings page.
     internal static ConfigEntry<bool> ModEnabled;
     internal static ConfigEntry<string> PlayerNickname; // v1.10.24 — ручной ник, см. комментарий у BindConfig
+    // EN: v1.10.24 - manual nickname, see the comment on BindConfig
 
     // v1.9.0 — братан попросил сделать полноценную систему цвета/анимации (как на
     // референсном скриншоте: один цвет / градиент / по буквам + выбор стиля анимации
@@ -76,12 +125,22 @@ public class Plugin : BasePlugin
     // БАЗОВЫЙ цвет(а) букв, стиль анимации задаёт, как этот цвет (или размер/яркость)
     // меняется во времени. Полный набор стилей из референса (Sparkle/Glitch/Bounce)
     // пока не делаем — это следующий шаг, если понадобится.
+    // EN: v1.9.0 - bro asked for a full-fledged color/animation system (like in the
+    // reference screenshot: single color / gradient / per-letter + choice of animation style
+    // Scroll/Pulse/Wave/Rainbow + Reverse + speed in "steps/sec"), instead of two
+    // separate independent Rainbow/Pulse toggles. COLOR MODE (ColorMode)
+    // and ANIMATION STYLE (AnimStyle) are now separate settings: color mode sets the
+    // BASE color(s) of the letters, animation style sets how that color (or size/brightness)
+    // changes over time. The full set of styles from the reference (Sparkle/Glitch/Bounce)
+    // isn't done yet - that's the next step if needed.
     internal static ConfigEntry<string> ColorMode;   // "Single" | "Gradient" | "PerLetter"
     internal static ConfigEntry<string> ColorsCsv;   // "RRGGBB,RRGGBB,..." (без '#', через запятую)
+    // EN: "RRGGBB,RRGGBB,..." (without '#', comma-separated)
 
     internal static ConfigEntry<string> AnimStyle;   // "None" | "Rainbow" | "Pulse" | "Wave" | "Scroll"
     internal static ConfigEntry<bool> AnimateEnabled;
     internal static ConfigEntry<float> AnimateSpeed; // "шагов в секунду" — общий множитель скорости для любого стиля
+    // EN: "steps per second" - overall speed multiplier for any style
     internal static ConfigEntry<bool> ReverseAnim;
 
     internal static ConfigEntry<bool> EnableOutline;
@@ -92,6 +151,10 @@ public class Plugin : BasePlugin
     // Bounce) и оставшиеся эффекты текста из референса (Glow/Shadow/Italic). Glow/Shadow по
     // умолчанию ВЫКЛЮЧЕНЫ — раньше GLOW_ON уже один раз ломал визуально работающую обводку
     // (см. старый комментарий у SetupGlow), так что это опционально, не включено "из коробки".
+    // EN: v1.10.0 - bro said "need ALL of it": adding the remaining animation styles (Sparkle/Glitch/
+    // Bounce) and the remaining text effects from the reference (Glow/Shadow/Italic). Glow/Shadow are
+    // DISABLED by default - previously GLOW_ON already broke a visually working outline once
+    // (see the old comment on SetupGlow), so this is optional, not enabled "out of the box".
     internal static ConfigEntry<bool> EnableGlow;
     internal static ConfigEntry<float> GlowAlpha;
 
@@ -106,6 +169,10 @@ public class Plugin : BasePlugin
     // папка самой игры (SPT_Runtime/SPT_Data/images/seasonal-perks), ничего докачивать
     // не нужно: просто берём один из уже лежащих там PNG (они монохромные — серебристые
     // значки на прозрачном фоне — ровно то, что удобно красить через Image.color).
+    // EN: v1.7.0 - IconEffectKinds: our own icon to the left of the nickname. Image source is a
+    // folder already shipped with the game (SPT_Runtime/SPT_Data/images/seasonal-perks), nothing
+    // needs to be downloaded: we just take one of the PNGs already there (they are monochrome - silvery
+    // icons on a transparent background - exactly what's convenient to tint via Image.color).
     internal static ConfigEntry<bool> EnableIcon;
     internal static ConfigEntry<string> IconFileName;
     internal static ConfigEntry<bool> IconSyncColor;
@@ -114,6 +181,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<float> IconScale;
     internal static ConfigEntry<string> IconEffect; // "None" | "Pulse" | "Glow" | "Flip" | "Float" | "Spin"
     internal static ConfigEntry<float> IconEffectSpeed; // множитель скорости Pulse/Float/Spin/Glow (1 = как раньше)
+    // EN: speed multiplier for Pulse/Float/Spin/Glow (1 = as before)
 
     // v1.10.17 — братан попросил добавить картинки значков ачивок
     // (SPT_Runtime/SPT_Data/images/achievement) и возможность загрузить свою картинку.
@@ -121,17 +189,29 @@ public class Plugin : BasePlugin
     //  - Seasonal    — старая папка seasonal-perks (монохромные значки, красятся через IconColorHex)
     //  - Achievement — папка achievement (цветные иконки, красить НЕ нужно — показываем как есть)
     //  - Custom      — своя картинка, скопированная лаунчером в IconCustomPath (тоже без тонировки)
+    // EN: v1.10.17 - bro asked to add achievement icon images
+    // (SPT_Runtime/SPT_Data/images/achievement) and the ability to load a custom image.
+    // IconSource switches which "bucket" IconFileName is taken from:
+    //  - Seasonal    - the old seasonal-perks folder (monochrome icons, tinted via IconColorHex)
+    //  - Achievement - the achievement folder (colored icons, no tinting needed - shown as-is)
+    //  - Custom      - your own image, copied by the launcher into IconCustomPath (also untinted)
     internal static ConfigEntry<string> IconSource; // "Seasonal" | "Achievement" | "Custom"
     internal static ConfigEntry<string> IconCustomPath;
 
     // Старое имя Suffix оставляем как удобный короткий алиас, чтобы не
     // переписывать все места использования на SuffixConfig.Value.
+    // EN: We keep the old name Suffix as a convenient short alias so we don't
+    // have to rewrite every usage site to SuffixConfig.Value.
     internal static string Suffix => SuffixConfig.Value;
 
     // ВАЖНО: BasePlugin.Config — это ИНСТАНСНОЕ свойство (не static), а почти весь остальной
     // код класса Plugin написан как static (чтобы Harmony-патчи и NicknameWatcher могли достучаться
     // без объекта плагина). Поэтому Config нельзя трогать из static-метода напрямую (CS0120) —
     // передаём его параметром из Load() (там Config доступен как this.Config).
+    // EN: IMPORTANT: BasePlugin.Config is an INSTANCE property (not static), while almost all the rest
+    // of the Plugin class is written as static (so Harmony patches and NicknameWatcher can reach it
+    // without a plugin object). So Config can't be touched directly from a static method (CS0120) -
+    // we pass it in as a parameter from Load() (where Config is available as this.Config).
     private static void BindConfig(ConfigFile config)
     {
         SuffixConfig = config.Bind("General", "Suffix", " [TEST]",
@@ -148,6 +228,16 @@ public class Plugin : BasePlugin
         // все патчи ниже используют ТОЛЬКО его как критерий (сравнение строки), полностью
         // игнорируя любые другие профили/ботов. Если поле пустое — остаётся старое
         // поведение (первый встреченный ник, без доп. проверки).
+        // EN: v1.10.24 - Stasyan caught a serious bug: the Nickname getters the mod patches are
+        // GLOBAL - they fire for ANY profile in the game, including bots. Right before
+        // a raid starts the game generates dozens of bots in a row and reads their Nickname - and
+        // every so often LastKnownNickname would "fly off" to a bot's name, causing the player's
+        // own on-screen nickname to be swapped for the bot's name for a second. Reliably
+        // telling "this is my profile" apart from "this is a bot" automatically, without access to the
+        // game's decompiled assembly, is risky - so it's simpler and more reliable: if your REAL
+        // nickname is filled in here, all the patches below use ONLY it as the criterion (string
+        // comparison), completely ignoring any other profiles/bots. If the field is empty, the old
+        // behavior remains (the first nickname encountered, with no extra check).
         PlayerNickname = config.Bind("General", "PlayerNickname", "",
             "Твой настоящий игровой ник (необязательно, но настоятельно рекомендуется). Если указан — мод применяет эффекты ТОЛЬКО к этому нику и никогда не перепутает его с ботом.");
 
@@ -205,6 +295,14 @@ public class Plugin : BasePlugin
         // одинаково для обоих путей (и подменённый значок, и свой собственный), IconScale — просто
         // доп. множитель поверх него. Так "максимальный" размер ничем не ограничен снизу/сверху,
         // кроме самих значений этих двух настроек.
+        // EN: v1.9.0 - previously the size of the substituted (someone else's) icon was computed RELATIVE to the
+        // neighbor's original size (the level icon), which meant it physically couldn't be made bigger than a
+        // certain limit - and even that wasn't always applied on the fly (see ForceIgnoreLayout
+        // below: the likely cause - the parent LayoutGroup rolled sizeDelta back every
+        // frame AFTER our code ran). Now IconSize is the ABSOLUTE final size in pixels,
+        // the same for both paths (both the substituted icon and our own), IconScale is just
+        // an extra multiplier on top of it. So the "maximum" size is no longer bounded from below/above
+        // except by the values of these two settings themselves.
         IconSize = config.Bind("Icon", "SizePixels", 48f,
             "Итоговый размер иконки в пикселях (квадрат) — применяется и к подменённому игровому значку, и к своей иконке.");
         IconScale = config.Bind("Icon", "ScaleMultiplier", 1f,
@@ -224,6 +322,11 @@ public class Plugin : BasePlugin
     // подтверждённо срабатывает как настоящий managed-вызов (лог: "get_Nickname
     // -> 'Tutor'"). Используем это как опорное значение, чтобы найти нужный
     // TMP-текст на жетоне напрямую по содержимому, а не угадывать структуру UI.
+    // EN: The last known (raw, without suffix) nickname that actually came in
+    // through get_Nickname on EFT.Profile - the only getter confirmed
+    // to fire as a real managed call (log: "get_Nickname
+    // -> 'Tutor'"). We use this as a reference value to find the right
+    // TMP text on the dog tag directly by content, instead of guessing the UI structure.
     internal static string LastKnownNickname;
 
     // Нужен, чтобы вручную перечитывать .cfg с диска, пока игра уже запущена (см.
@@ -232,6 +335,12 @@ public class Plugin : BasePlugin
     // ConfigEntry<T>.Value остаётся тем, что было прочитано при старте, и так до перезапуска
     // игры. Поэтому ползунки в лаунчере "не действовали на лету", хотя код их уже применял
     // каждый кадр — он просто применял одно и то же старое значение из памяти.
+    // EN: Needed to manually re-read the .cfg from disk while the game is already running (see
+    // _lastConfigReloadAt below) - BepInEx itself does NOT pick up file edits on the fly
+    // if someone else made them (e.g. our own launcher) while the game is running:
+    // ConfigEntry<T>.Value stays whatever was read at startup, until the game
+    // restarts. That's why the sliders in the launcher "didn't apply live", even though the code
+    // applied them every frame - it just kept applying the same old value from memory.
     private static ConfigFile _configRef;
 
     public override void Load()
@@ -244,6 +353,7 @@ public class Plugin : BasePlugin
 
         var harmony = new Harmony("com.stas.nicknameicon");
         harmony.PatchAll(); // подхватит Profile_Nickname_Patch ниже по атрибуту
+        // EN: will pick up Profile_Nickname_Patch below via its attribute
 
         PatchNicknameSetter(harmony, typeof(EFT.UI.PlayerNamePanel));
         PatchAllNicknameProperties(harmony);
@@ -264,6 +374,15 @@ public class Plugin : BasePlugin
     // ником игрока (LastKnownNickname, из уже проверенного get_Nickname).
     // Это разом покрывает все места, где отображается ник, без необходимости
     // находить структуру UI каждого конкретного экрана.
+    // EN: v1.1.0 - instead of manually hunting through ILSpy for every single
+    // screen (chat, kill feed, stats, main menu) - which takes a long time and would have
+    // to be repeated for every spot - we add OUR OWN component (MonoBehaviour),
+    // which patches NOTHING in the game (meaning no shared-il2cpp-body
+    // risk), and simply scans ALL TMP texts on screen once every half second,
+    // appending the suffix to whichever ones exactly match the player's real "raw"
+    // nickname (LastKnownNickname, from the already-verified get_Nickname).
+    // This covers every place a nickname is shown in one go, with no need
+    // to find the UI structure of each specific screen.
     private static void StartGlobalWatcher()
     {
         try
@@ -286,6 +405,11 @@ public class Plugin : BasePlugin
     // не трогаем сразу суффиксом (это делают точечные патчи вроде жетона
     // или общий список Targets), а берём "под наблюдение" в _tracked —
     // дальше их каждый кадр красит AnimateTrackedNicknames (см. ниже).
+    // EN: Called from NicknameWatcher.Update() about once every ~0.5s. Scans ALL live
+    // TextMeshProUGUI in the scene (not just inside one panel). Found ones
+    // aren't immediately given the suffix (that's done by targeted patches like the dog tag
+    // one, or the general Targets list) - instead they're taken "under observation" into _tracked -
+    // after which AnimateTrackedNicknames colors them every frame (see below).
     private static readonly System.Collections.Generic.List<TMPro.TextMeshProUGUI> _tracked = new();
 
     // v1.10.29 — Стасян замерил: FindObjectsOfType/FindObjectsByType реально занимает
@@ -294,6 +418,12 @@ public class Plugin : BasePlugin
     // отдельный метод — он теперь вызывается НЕ из периодического сканера, а РЕАКТИВНО, из
     // патча на сам TMP_Text.text (см. TMP_Text_Set_Patch ниже) — срабатывает ТОЛЬКО когда
     // кому-то реально присвоили текст, без обхода всей сцены.
+    // EN: v1.10.29 - Stasyan measured: FindObjectsOfType/FindObjectsByType really takes
+    // 10-66ms PER CALL (figures from his LogOutput.log, growing over the course of a raid - the scene fills up
+    // with objects). That's the freeze, no "maybe" about it. We move effect application into a
+    // separate method - it's now called NOT from the periodic scanner, but REACTIVELY, from
+    // the patch on TMP_Text.text itself (see TMP_Text_Set_Patch below) - it fires ONLY when
+    // someone actually sets a text, without walking the whole scene.
     internal static void TryApplyNicknameEffects(TMPro.TextMeshProUGUI item, string nickname, string withSuffix)
     {
         if (item == null || _tracked.Contains(item))
@@ -308,6 +438,10 @@ public class Plugin : BasePlugin
             // rich text выключен по умолчанию — наши теги <color>/<size>
             // там рисовались бы как обычный текст (и ещё обрезались).
             // Включаем rich text принудительно именно для этого компонента.
+            // EN: Some text fields (e.g. previews in the chat list)
+            // have rich text disabled by default - our <color>/<size> tags
+            // would render there as plain text (and get cut off besides).
+            // We force rich text on for this specific component.
             if (!item.richText)
             {
                 item.richText = true;
@@ -335,6 +469,9 @@ public class Plugin : BasePlugin
     // v1.10.29 — редкий резервный скан (раз в ~25с, НЕ каждую секунду) — на случай, если
     // какой-то текст получает ник в обход обычного TMP_Text.text (теоретически, маловероятно),
     // патч выше это не поймал бы. Это подстраховка, а не основной механизм обнаружения.
+    // EN: v1.10.29 - a rare fallback scan (about once every ~25s, NOT every second) - in case
+    // some text gets a nickname bypassing the normal TMP_Text.text (theoretically unlikely),
+    // which the patch above wouldn't catch. This is a safety net, not the main detection mechanism.
     internal static void DiscoverNicknameTexts()
     {
         try
@@ -383,6 +520,10 @@ public class Plugin : BasePlugin
     // item.fontMaterial (а не fontSharedMaterial!) создаёт ОТДЕЛЬНЫЙ инстанс
     // материала именно для этого компонента, так что остальные тексты,
     // использующие тот же шрифт/материал, никак не затрагиваются.
+    // EN: NameEffectKinds.Outline - set up once when the text is discovered.
+    // item.fontMaterial (not fontSharedMaterial!) creates a SEPARATE material
+    // instance just for this component, so other texts
+    // using the same font/material are not affected at all.
     private static void SetupOutline(TMPro.TextMeshProUGUI item)
     {
         try
@@ -414,6 +555,16 @@ public class Plugin : BasePlugin
     // процедурной мягкой текстурой, материал шрифта вообще не трогаем, обводка и свечение
     // друг другу больше не мешают. На случай старого материала, где keyword уже был
     // включён прошлой версией мода — выключаем его здесь явно, разово.
+    // EN: NameEffectKinds.Glow - soft glow around the letters.
+    // v1.10.33 - Stasyan: "works terribly, and not just in the preview" - the screenshot had
+    // both outline (100%) and glow (41%) enabled AT THE SAME TIME. The old implementation enabled the shader
+    // keyword GLOW_ON directly on fontMaterial - which is exactly the material Outline
+    // writes its own properties to, and the conflict between these two keywords on one SDF material gave
+    // a black blob instead of a soft halo. Moved completely away from this approach (see
+    // CreateTextGlowChild above) - now it's a separate Image layer behind the text with a
+    // procedural soft texture, the font material itself is never touched, outline and glow no
+    // longer interfere with each other. In case an old material still has the keyword
+    // enabled from a previous mod version - we explicitly disable it here once.
     private static void SetupGlow(TMPro.TextMeshProUGUI item)
     {
         try
@@ -439,6 +590,9 @@ public class Plugin : BasePlugin
     // NameEffectKinds.Shadow — тень под буквами: смещённая тёмная подложка через TMP SDF
     // "Underlay" (тот же механизм, что у Outline/Glow, только свой набор свойств/ключевого
     // слова UNDERLAY_ON). Как и Glow, выключено по умолчанию — включается отдельно в лаунчере.
+    // EN: NameEffectKinds.Shadow - shadow under the letters: an offset dark backing via TMP SDF
+    // "Underlay" (same mechanism as Outline/Glow, just its own set of properties/keyword
+    // UNDERLAY_ON). Like Glow, disabled by default - enabled separately in the launcher.
     private static void SetupShadow(TMPro.TextMeshProUGUI item)
     {
         try
@@ -447,6 +601,7 @@ public class Plugin : BasePlugin
             if (!mat.HasProperty("_UnderlayColor"))
             {
                 return; // шейдер этого материала тень-подложку не поддерживает
+                // EN: this material's shader doesn't support an underlay/shadow
             }
 
             mat.EnableKeyword("UNDERLAY_ON");
@@ -466,14 +621,22 @@ public class Plugin : BasePlugin
     // IconEffectKinds: своя иконка слева от ника. Картинка грузится ОДИН раз (с диска,
     // из папки самой игры) и дальше переиспользуется как общий Sprite для всех найденных
     // ников — тратить лишнюю текстуру на каждый экран не нужно.
+    // EN: IconEffectKinds: our own icon to the left of the nickname. The image is loaded ONCE (from disk,
+    // from the game's own folder) and then reused as a shared Sprite for every found
+    // nickname - no need to spend an extra texture per screen.
     private static Sprite _iconSprite;
     private static string _iconCacheKey; // источник+файл, на который испечён _iconSprite — меняется в лаунчере на лету
+    // EN: source+file that _iconSprite was baked from - changed live from the launcher
     private static bool _iconLoadFailedForKey;
 
     // v1.10.17 — значки ачивок (Achievement) и своя картинка (Custom) ЦВЕТНЫЕ —
     // в отличие от монохромных seasonal-perks их нельзя красить через Image.color
     // (перекрасит и так разноцветную картинку в один сплошной цвет). Используем
     // это, чтобы решить, накладывать ли тонировку цветом ника на значок.
+    // EN: v1.10.17 - achievement icons (Achievement) and a custom image (Custom) are COLORED -
+    // unlike the monochrome seasonal-perks ones they can't be tinted via Image.color
+    // (it would recolor an already-colorful image into one solid color). We use
+    // this to decide whether to apply the nickname-color tint to the icon.
     internal static bool CurrentIconIsTintable => IconSource.Value == "Seasonal";
 
     private static string GetGameRoot()
@@ -483,6 +646,11 @@ public class Plugin : BasePlugin
         // физически есть — проверяли), так что просто не трогаем класс Paths вообще.
         // Надёжнее: наша же сборка лежит по известному пути BepInEx\plugins\NicknameIcon\
         // NicknameIcon.dll — поднимаемся от неё на 3 уровня вверх до корня игры.
+        // EN: Both Paths.GameRootPath and Paths.BepInExRootPath give CS0117 at compile time on this
+        // BepInEx build for some reason (even though these properties physically exist
+        // in BepInEx.Core.dll itself - we checked), so we just avoid touching the Paths class altogether.
+        // More reliable: our own assembly sits at the known path BepInEx\plugins\NicknameIcon\
+        // NicknameIcon.dll - we climb up 3 levels from it to the game's root.
         var asmPath = Assembly.GetExecutingAssembly().Location;
         return System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(System.IO.Path.GetDirectoryName(asmPath))));
     }
@@ -494,6 +662,11 @@ public class Plugin : BasePlugin
         // на achievement/свою картинку ПОКА игра уже запущена, значок в игре не менялся до
         // перезапуска. Теперь кэш ключуется по (Source, FileName/CustomPath) — при смене
         // любого из них картинка перечитывается с диска заново.
+        // EN: v1.10.17 - previously the image was loaded EXACTLY once per game session (the source
+        // key wasn't taken into account at all) - if bro switched seasonal-perks to
+        // achievement/custom image in the launcher WHILE the game was already running, the icon in-game didn't
+        // change until restart. Now the cache is keyed by (Source, FileName/CustomPath) - changing
+        // either of them re-reads the image from disk again.
         var source = IconSource.Value;
         var key = source == "Custom" ? $"Custom|{IconCustomPath.Value}" : $"{source}|{IconFileName.Value}";
 
@@ -504,6 +677,7 @@ public class Plugin : BasePlugin
         if (_iconLoadFailedForKey && _iconCacheKey == key)
         {
             return null; // уже пробовали именно этот набор и не вышло — не долбимся в диск каждый кадр
+            // EN: already tried exactly this combination and it failed - don't hammer the disk every frame
         }
 
         _iconCacheKey = key;
@@ -540,6 +714,13 @@ public class Plugin : BasePlugin
             // пикселей для честного усреднения. Включаем мип-цепочку (mipChain=true) и
             // трилинейную фильтрацию — GPU сам выберет подходящий по размеру мип-уровень,
             // картинка станет гладкой.
+            // EN: The source is usually a large image (hundreds of pixels), but we display it very
+            // small (around 25-30px - the size of the icon we swap places with).
+            // Without mip-maps and with only bilinear filtering such a strong downscale
+            // (several times over) produces noticeable moire/"pixelation" - the GPU physically doesn't have enough
+            // neighboring pixels to average honestly. We enable the mip chain (mipChain=true) and
+            // trilinear filtering - the GPU picks the right-sized mip level itself,
+            // and the image becomes smooth.
             var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true);
             if (!tex.LoadImage(bytes))
             {
@@ -568,6 +749,11 @@ public class Plugin : BasePlugin
     // по X — значит правый край иконки всегда прижат к левому краю текста, где бы
     // текст ни находился и как бы ни менялся родительский layout. Это не требует
     // разбирать структуру каждого конкретного экрана, в духе всего остального сканера.
+    // EN: The icon is a CHILD GameObject of the TMP text itself (not a separate object in the scene),
+    // with a RectTransform anchored to the middle of the parent's (text's) left edge and pivot=1
+    // on X - meaning the icon's right edge is always pressed against the text's left edge, wherever
+    // the text is and however the parent layout changes. This avoids having to
+    // dig into the structure of every specific screen, in the spirit of the rest of the scanner.
     private static readonly System.Collections.Generic.Dictionary<TMPro.TextMeshProUGUI, UnityEngine.UI.Image> _trackedIcons = new();
 
     // Иконки из _trackedIcons, которые мы САМИ создали как дочерний объект текста
@@ -576,6 +762,12 @@ public class Plugin : BasePlugin
     // значок, который мы просто перекрасили "на месте"), трогать её RectTransform
     // нельзя: он живёт в системе координат совсем другого родителя и наш пересчёт
     // попросту сломает его позицию.
+    // EN: Icons from _trackedIcons that WE created ourselves as a child object of the text
+    // (the fallback path). For these we adjust the position to fit textBounds every frame (see
+    // AnimateTrackedNicknames). But if the icon is SOMEONE ELSE'S object (a ready-made in-game
+    // icon we just recolored "in place"), its RectTransform must not be touched:
+    // it lives in a completely different parent's coordinate system and our recalculation
+    // would simply break its position.
     private static readonly System.Collections.Generic.HashSet<UnityEngine.UI.Image> _ownChildIcons = new();
 
     // v1.10.13 — НАСТОЯЩАЯ причина наложения (доказано логом с живыми позициями): родитель —
@@ -587,12 +779,26 @@ public class Plugin : BasePlugin
     // значок). Теперь значок участвует в layout нормально (см. SetIconLayoutSize), и группа сама
     // раздвигает текст вправо, как для любого обычного увеличившегося элемента — больше никаких
     // ручных подвижек текста и никакого искусственного потолка размера не нужно.
+    // EN: v1.10.13 - the REAL cause of the overlap (proven by a log with live positions): the parent is
+    // a LayoutGroup, and EVERY previous attempt (1.10.3 - pushing the text; 1.10.7/1.10.9 -
+    // capping the icon's size) worked around the same underlying bug - ForceIgnoreLayout on
+    // the icon. By disabling layout on the icon, we weren't "freezing" it - we were telling the LayoutGroup
+    // it basically DOESN'T EXIST, and it pulled the text LEFT on its own, into the freed-up space (the log shows it
+    // literally: the text moved from 70.95 to 58.16, and in another panel - from 23 to 0, i.e. right under
+    // the icon). Now the icon participates in layout normally (see SetIconLayoutSize), and the group itself
+    // pushes the text right, just like for any regular element that grew bigger - no more
+    // manual text nudging or artificial size caps needed.
 
     // v1.10.8 — братан заметил "два значка, один маленький и на нём большой": у самого
     // значка-соседа (например 'AccountType') оказался СВОЙ дочерний Image (родной маленький
     // силуэт/лицо) — мы подменяем и увеличиваем ТОЛЬКО сам 'AccountType' (как фон/контейнер),
     // а этот вложенный родной рисунок остаётся как был и рендерится поверх нашего увеличенного
     // спрайта. Прячем все дочерние Image значка-соседа, чтобы было видно только наш спрайт.
+    // EN: v1.10.8 - bro noticed "two icons, one small on top of a big one": the neighbor icon
+    // itself (e.g. 'AccountType') turned out to have its OWN child Image (a small native
+    // silhouette/face) - we swap and enlarge ONLY 'AccountType' itself (as the background/container),
+    // while this nested native drawing stays as it was and renders on top of our enlarged
+    // sprite. We hide all of the neighbor icon's child Images so only our sprite shows.
     private static readonly System.Collections.Generic.Dictionary<UnityEngine.UI.Image, UnityEngine.UI.Image[]> _iconHiddenChildren = new();
 
     // v1.10.3 — эффекты значка (Pulse/Glow/Flip/Float), братан попросил "как тут" (скриншот
@@ -601,6 +807,11 @@ public class Plugin : BasePlugin
     // исходной точки, а не улетало). _iconGlow — отдельный дочерний Image-ореол под/над
     // значком для эффекта Glow (увеличенная полупрозрачная копия того же спрайта).
     private static readonly System.Collections.Generic.Dictionary<UnityEngine.UI.Image, Vector2> _iconOrigPos = new();
+    // EN: v1.10.3 - icon effects (Pulse/Glow/Flip/Float), bro asked for "like here" (screenshot
+    // of a third-party icon editor with a row of None/Pulse/Glow/Flip/Float buttons). _iconOrigPos -
+    // the icon's original anchoredPosition (baseline for Float, so the bobbing happens AROUND
+    // the original point rather than drifting away). _iconGlow - a separate child Image halo under/over
+    // the icon for the Glow effect (an enlarged semi-transparent copy of the same sprite).
     // v1.10.11 — братан прав: "значок просто увеличивается и уменьшается" — это НЕ свечение.
     // v1.10.17 — братан заметил "видно ступени подсветки": старый подход (3 копии СПРАЙТА
     // САМОГО ЗНАЧКА разного размера) рисовал на самом деле силуэт значка трижды подряд —
@@ -611,6 +822,16 @@ public class Plugin : BasePlugin
     // процедурную круглую текстуру с плавным (на нескольких точках, не одним линейным
     // шагом) спадом альфы от центра к краю — ОДИН слой такой текстуры даёт гладкий ореол
     // без единого разрыва, независимо от формы самого значка.
+    // EN: v1.10.11 - bro is right: "the icon just gets bigger and smaller" - that is NOT glow.
+    // v1.10.17 - bro noticed "you can see glow steps": the old approach (3 copies of the ICON'S
+    // OWN SPRITE at different sizes) actually drew the icon's silhouette three times in a row -
+    // for any icon that isn't a perfect circle (and achievements and custom images are almost
+    // never circular), this looks like concentric "steps"/outlines of the shape,
+    // not a soft halo. A real halo/bloom shouldn't repeat the icon's shape -
+    // it should just be a soft round blob of light behind it. Solution: draw ONE
+    // procedural round texture with a smooth (multi-point, not a single linear
+    // step) alpha falloff from center to edge - ONE layer of this texture gives a smooth halo
+    // with no visible seam, regardless of the icon's own shape.
     private static readonly System.Collections.Generic.Dictionary<UnityEngine.UI.Image, UnityEngine.UI.Image[]> _iconGlow = new();
 
     // v1.10.33 — Стасян: "эффект свечения работает ужасно!!!" — и в превью, и в игре.
@@ -621,6 +842,14 @@ public class Plugin : BasePlugin
     // конфликтующего keyword'а — тот же приём, что уже РАБОТАЕТ для значка (CreateGlowChild
     // выше): отдельный слой с мягкой процедурной текстурой позади текста, без вмешательства
     // в материал шрифта вообще — обводка и свечение никак друг другу не мешают.
+    // EN: v1.10.33 - Stasyan: "the glow effect works terribly!!!" - both in the preview and in-game.
+    // Cause: SetupGlow used to enable the shader keyword GLOW_ON directly on the text's
+    // fontMaterial, which conflicts with Outline on the SAME material (this was already known since
+    // v1.10.0 - see the old comment on SetupGlow), and outline+glow together are
+    // exactly what was enabled in the screenshot (outline 100%, glow 41%). Instead of
+    // the conflicting keyword - the same trick that already WORKS for the icon (CreateGlowChild
+    // above): a separate layer with a soft procedural texture behind the text, without touching
+    // the font material at all - outline and glow no longer interfere with each other.
     private static readonly System.Collections.Generic.Dictionary<TMPro.TextMeshProUGUI, UnityEngine.UI.Image> _textGlow = new();
 
     private static UnityEngine.UI.Image CreateTextGlowChild(TMPro.TextMeshProUGUI item)
@@ -632,6 +861,7 @@ public class Plugin : BasePlugin
             var rt = go.AddComponent<RectTransform>();
             rt.SetParent(item.transform, false);
             rt.SetSiblingIndex(0); // позади самого текста — тот же приём, что у значка
+            // EN: behind the text itself - same trick as used for the icon
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
@@ -677,6 +907,9 @@ public class Plugin : BasePlugin
                     // Та же многоточечная кривая спада, что и в превью лаунчера
                     // (1 → 0.55 на 0.45 → 0.18 на 0.75 → 0 на краю) — чтобы ореол выглядел
                     // одинаково что в лаунчере, что в игре.
+                    // EN: Same multi-point falloff curve as in the launcher preview
+                    // (1 -> 0.55 at 0.45 -> 0.18 at 0.75 -> 0 at the edge) - so the halo looks
+                    // the same in the launcher and in the game.
                     float a;
                     if (d <= 0.45f) a = Mathf.Lerp(1f, 0.55f, d / 0.45f);
                     else if (d <= 0.75f) a = Mathf.Lerp(0.55f, 0.18f, (d - 0.45f) / 0.3f);
@@ -708,6 +941,7 @@ public class Plugin : BasePlugin
             var rt = go.AddComponent<RectTransform>();
             rt.SetParent(icon.transform, false);
             rt.SetSiblingIndex(0); // под основным спрайтом значка
+            // EN: under the icon's main sprite
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
@@ -715,6 +949,7 @@ public class Plugin : BasePlugin
 
             var glowImg = go.AddComponent<UnityEngine.UI.Image>();
             glowImg.sprite = gradSprite; // процедурный мягкий круг, НЕ силуэт значка
+            // EN: a procedural soft circle, NOT the icon's silhouette
             glowImg.preserveAspect = false;
             glowImg.raycastTarget = false;
             var le = go.AddComponent<UnityEngine.UI.LayoutElement>();
@@ -737,6 +972,14 @@ public class Plugin : BasePlugin
     // них Image/Text, размер и позицию прямоугольника. Дальше по этому логу
     // можно будет точно сказать, что это за объект и как с ним быть —
     // прятать его или перекрашивать вместо того, чтобы плодить свой поверх.
+    // EN: Temporary diagnostics: bro says our icon is drawn ON TOP OF
+    // an already-existing in-game icon (e.g. the level icon "L7"), rather
+    // than next to it - meaning something is already there. Instead of guessing blind (this
+    // is already the second attempt with no effect), once per discovered nickname field we
+    // log all the "siblings" in the hierarchy: name, whether they have an
+    // Image/Text, the rect's size and position. From this log we can
+    // then say exactly what this object is and how to handle it -
+    // hide it or recolor it instead of piling our own on top.
     private static void LogNicknameNeighborsOnce(TMPro.TextMeshProUGUI item)
     {
         try
@@ -777,6 +1020,16 @@ public class Plugin : BasePlugin
     // LayoutElement.ignoreLayout = true прямо говорит любому родительскому LayoutGroup
     // не трогать RectTransform этого объекта вообще — тогда наш собственный sizeDelta
     // в AnimateTrackedNicknames остаётся как поставили.
+    // EN: v1.9.0 - the likely real reason "the size doesn't change in-game": if the icon's
+    // parent has a UI.LayoutGroup component (Horizontal/Vertical/GridLayoutGroup) or
+    // a ContentSizeFitter, it recalculates sizeDelta for ALL children on every layout pass -
+    // which in Unity happens AFTER Update() (in Canvas.willRenderCanvases), meaning
+    // AFTER our code has already set the new size. This creates a race, and every
+    // frame the final size silently gets rolled back to whatever the LayoutGroup wants -
+    // hence the feeling of "nothing changed" even with live recalculation in code.
+    // LayoutElement.ignoreLayout = true tells any parent LayoutGroup outright
+    // not to touch this object's RectTransform at all - then our own sizeDelta
+    // in AnimateTrackedNicknames stays as we set it.
     private static void ForceIgnoreLayout(Component target)
     {
         try
@@ -808,6 +1061,20 @@ public class Plugin : BasePlugin
     // компенсируем anchoredPosition на разницу (старый pivot - новый) * размер рамки.
     // Нужно, чтобы принудительная центровка pivot (см. SetupIcon) не "прыгала" на экранах,
     // где этот значок НЕ находится под LayoutGroup (там позицию никто не пересчитает сам).
+    // EN: v1.10.13 - FOUND the real cause of the overlap, with proof from the log: when the icon has
+    // ignoreLayout=true (ForceIgnoreLayout), the parent LayoutGroup stops accounting for its
+    // size AT ALL and treats its spot as empty - so it moves the TEXT LEFT itself,
+    // into the icon's now "freed" spot (the log literally shows this: the text's original position
+    // was 70.95, but in the actual frame - already 58.16; in another panel the text moved all the way to 0,
+    // right under the icon). All this time we were trying to compensate manually (pushing the text,
+    // capping the icon's size) - when instead we should simply NOT disable layout on the icon, but rather
+    // TELL the layout group its actual (enlarged) size via LayoutElement.preferredWidth/
+    // Height - then it will itself, properly, move the text right exactly as much as needed,
+    // the same way it does for any ordinary element that grew bigger.
+    // v1.10.32 - changes the RectTransform's pivot WITHOUT a visual shift (a standard trick):
+    // we compensate anchoredPosition by the difference (old pivot - new pivot) * rect size.
+    // Needed so that forcing the pivot to center (see SetupIcon) doesn't "jump" on screens
+    // where this icon is NOT under a LayoutGroup (there nobody recalculates the position on its own).
     private static void SetPivotKeepPosition(RectTransform rt, Vector2 newPivot)
     {
         if (rt == null) return;
@@ -858,6 +1125,12 @@ public class Plugin : BasePlugin
             // неизбежно на него налезает. Раз просили "вместо, а не поверх" —
             // ищем такого соседа (Image левее текста по иерархии) и просто
             // подменяем ЕГО спрайт/цвет, вместо того чтобы плодить свой объект.
+            // EN: The log revealed: on this screen there's already a ready-made
+            // neighbor icon to the left of the nickname (e.g. "AccountType" - the same "L7"),
+            // and the gap before it is so small that any ADDED icon
+            // inevitably overlaps it. Since we were asked for "instead of, not on top of" -
+            // we look for that neighbor (an Image to the left of the text in the hierarchy) and simply
+            // swap ITS sprite/color, instead of spawning our own object.
             var parent = item.transform.parent;
             if (parent != null)
             {
@@ -882,6 +1155,17 @@ public class Plugin : BasePlugin
                         // pivot, поэтому можно просто принудительно выставить pivot по центру
                         // один раз здесь, без ручной компенсации позиции — layout сам всё верно
                         // расположит на следующий проход.
+                        // EN: v1.10.32 - Stasyan noticed: on the "Get ready" screen the icon spins
+                        // around not the center but the right edge - on other screens it's fine.
+                        // Reason: we're swapping the sprite inside SOMEONE ELSE'S (native in-game) Image, and that
+                        // Image's pivot differs between screens (centered in some, on the right here).
+                        // Effects (Spin/Pulse/Float) scale/move the RectTransform precisely
+                        // around its pivot - hence the offset axis. This icon is under a LayoutGroup
+                        // (it has/will have a LayoutElement, see SetIconLayoutSize) - which means
+                        // its position is recalculated every frame by the layout system BASED ON the current
+                        // pivot, so we can simply force the pivot to center once here,
+                        // with no manual position compensation needed - layout will correctly
+                        // place it on the next pass.
                         SetPivotKeepPosition(sibImg.rectTransform, new Vector2(0.5f, 0.5f));
 
                         // v1.10.13 — БЫЛО ForceIgnoreLayout(sibImg) здесь. Убрал: именно это и
@@ -889,11 +1173,20 @@ public class Plugin : BasePlugin
                         // теперь выставляется каждый кадр через SetIconLayoutSize (см.
                         // AnimateTrackedNicknames), которая НЕ отключает layout, а сообщает
                         // layout-группе актуальный размер — группа сама сдвигает текст.
+                        // EN: v1.10.13 - USED TO HAVE ForceIgnoreLayout(sibImg) here. Removed: that was exactly what
+                        // broke everything - see the comment on SetIconLayoutSize above. The icon's size
+                        // is now set every frame via SetIconLayoutSize (see
+                        // AnimateTrackedNicknames), which does NOT disable layout but instead tells the
+                        // layout group the actual size - the group itself shifts the text.
 
                         // v1.10.8 — "два значка, один маленький и на нём большой": прячем
                         // родные вложенные Image-картинки ВНУТРИ самого значка-соседа (например
                         // маленький силуэт лица внутри круглой рамки 'AccountType'), иначе они
                         // остаются на старом маленьком размере и торчат поверх нашего спрайта.
+                        // EN: v1.10.8 - "two icons, a small one with a big one on top": we hide the
+                        // neighbor icon's own nested child Images (e.g. a small face silhouette
+                        // inside the round 'AccountType' frame), otherwise they'd
+                        // stay at their old small size and stick out over our sprite.
                         var childImgs = sibImg.GetComponentsInChildren<UnityEngine.UI.Image>(true);
                         if (childImgs != null && childImgs.Length > 1)
                         {
@@ -922,6 +1215,13 @@ public class Plugin : BasePlugin
             // на том же объекте (не добавляет второй компонент), поэтому это безопасно и не
             // зависит от не всегда надёжного под IL2CPP-интеропом конструктора
             // "new GameObject(name, params Type[])".
+            // EN: No neighbor icon found (e.g. on screens where there was
+            // nothing at all to the left of the nickname) - then we create our own icon, as before.
+            // new GameObject(name) creates a plain Transform; AddComponent<RectTransform>()
+            // is a special case in Unity - it UPGRADES the already-existing Transform to a RectTransform
+            // on the same object (doesn't add a second component), so this is safe and doesn't
+            // depend on the "new GameObject(name, params Type[])" constructor, which isn't always
+            // reliable under the IL2CPP interop.
             var go = new GameObject("NicknameIcon_Badge");
             var rt = go.AddComponent<RectTransform>();
             rt.SetParent(item.transform, false);
@@ -959,6 +1259,15 @@ public class Plugin : BasePlugin
     // менялась ли сама строка цветов. Это постоянный мусор для сборщика на самом горячем месте
     // (вызывается 60 раз в секунду). Кэшируем результат, перепарсиваем только когда сама строка
     // в конфиге реально поменялась.
+    // EN: v1.9.0 - list of colors from "Color.Colors" (a string like "FFFFFF,FF8800,00FFAA").
+    // Empty/malformed entries are skipped; if the resulting list is empty - default to a single white.
+    // 
+    // v1.10.28 - Stasyan: "the freezes are still there" even after the scan fix - WENT FURTHER
+    // and found this: ParseColorList (string split + color parsing + list allocation)
+    // used to be called UNCONDITIONALLY EVERY FRAME inside BuildColoredNickname, regardless of whether
+    // the color string itself had changed. That's constant garbage for the collector in the hottest spot
+    // (called 60 times per second). We cache the result and only re-parse when the string
+    // in the config actually changed.
     private static string _parsedColorsCacheKey;
     private static System.Collections.Generic.List<Color> _parsedColorsCache;
 
@@ -991,6 +1300,9 @@ public class Plugin : BasePlugin
     // Базовый (до анимации) цвет буквы с индексом i из n по режиму ColorMode. scrollShift —
     // доля (0..1 обычно, но может выходить за пределы — это нормально, мы берём mod 1)
     // смещения градиента/списка цветов во времени, используется стилем Scroll.
+    // EN: The base (pre-animation) color of letter index i out of n, by ColorMode. scrollShift is
+    // a fraction (usually 0..1, but can go outside that range - that's fine, we take it mod 1)
+    // of how far the gradient/color-list offset has shifted over time, used by the Scroll style.
     private static Color SampleColor(string mode, System.Collections.Generic.List<Color> colors, int i, int n, float scrollShift)
     {
         if (mode == "PerLetter")
@@ -1009,6 +1321,7 @@ public class Plugin : BasePlugin
             return Color.Lerp(colors[seg], colors[seg + 1], segF - seg);
         }
         // "Single" (и любое неизвестное значение) — всегда первый цвет из списка.
+        // EN: "Single" (and any unknown value) - always the first color from the list.
         return colors[0];
     }
 
@@ -1019,6 +1332,10 @@ public class Plugin : BasePlugin
     // не храним никакого состояния (списков "кто сейчас мерцает" и т.п.), просто считаем
     // одно и то же число заново каждый кадр из (индекс буквы, номер дискретного шага времени) —
     // получается стабильное, но на вид случайное мерцание/сбой без доп. памяти между кадрами.
+    // EN: Deterministic pseudo-random hash 0..1 from an integer "seed" - needed for Sparkle/Glitch:
+    // we keep no state at all (no lists of "who's flickering right now", etc.), we just
+    // compute the same number fresh every frame from (letter index, discrete time step number) -
+    // producing stable but visually random flicker/glitch with no extra memory between frames.
     private static float Hash01(int seed)
     {
         unchecked
@@ -1039,6 +1356,15 @@ public class Plugin : BasePlugin
     // (только когда реально правишь в лаунчере). А строился он всё равно КАЖДЫЙ кадр — лишний
     // StringBuilder + цикл по буквам + мусор на ровном месте. Кэшируем по ключу "что могло
     // повлиять на результат"; совпал ключ — отдаём готовую строку без пересборки.
+    // EN: v1.9.0 - builds the final rich-text nickname string letter-by-letter: ColorMode sets
+    // the base color(s) by letter index, AnimStyle spins that color (Rainbow/Wave/Scroll)
+    // or the overall size (Pulse) over time. iconSyncColor - the first letter's color (as
+    // a stand-in for the whole nickname) used to sync the icon's color.
+    // v1.10.28 - if animation is DISABLED (AnimateEnabled=false), this function's result
+    // doesn't change frame to frame - it depends only on the nickname and settings, which rarely
+    // change (only when you actually edit them in the launcher). Yet it was still built EVERY
+    // frame - a wasted StringBuilder + loop over letters + garbage for nothing. We cache it by a key
+    // of "everything that could affect the result"; if the key matches, we return the ready string without rebuilding.
     private static string _staticBuildCacheKey;
     private static string _staticBuildCacheResult;
     private static Color _staticBuildCacheIconColor;
@@ -1094,7 +1420,9 @@ public class Plugin : BasePlugin
             else if (style == "Wave" && animate)
             {
                 var wave = (Mathf.Sin(t * 3f + i * 0.6f) + 1f) / 2f; // 0..1, сдвиг по фазе на букву
+                // EN: 0..1, phase-shifted per letter
                 var dim = 0.55f + 0.45f * wave; // буква то темнее, то в полную яркость
+                // EN: the letter alternates between dimmer and full brightness
                 final = new Color(baseColor.r * dim, baseColor.g * dim, baseColor.b * dim, 1f);
             }
             else if (style == "Sparkle")
@@ -1102,6 +1430,7 @@ public class Plugin : BasePlugin
                 var step = animate ? Mathf.FloorToInt(t * 4f) : 0;
                 var h = Hash01(i * 131 + step * 17);
                 var bright = h > 0.82f ? 1.6f : 0.75f + 0.15f * h; // изредка яркая вспышка, иначе лёгкое мерцание
+                // EN: occasionally a bright flash, otherwise a light flicker
                 final = new Color(
                     Mathf.Clamp01(baseColor.r * bright),
                     Mathf.Clamp01(baseColor.g * bright),
@@ -1119,6 +1448,15 @@ public class Plugin : BasePlugin
                 // а ВНУТРИ своей очереди она дёргается/мигает часто — отдельный быстрый хэш
                 // от времени, не привязанный к смене буквы, — это и даёт ощущение "глюка",
                 // а не просто мигания.
+                // EN: v1.10.17 - bro clarified more precisely: EXACTLY ONE letter at a time should glitch -
+                // jittering chaotically and at that very moment changing to a random color - and then,
+                // in turn, the next letter does the same. Previously (before v1.10.17) this was
+                // probabilistic and happened to several letters at once - not quite right.
+                // The active letter is chosen strictly by a circular index based on time (dwellSec -
+                // how long one letter "glitches" before the turn passes to the next),
+                // and WITHIN its turn it jitters/flickers often - a separate fast hash
+                // based on time, not tied to the letter change - that's what gives the feeling of a "glitch",
+                // rather than just blinking.
                 if (animate && n > 0)
                 {
                     const float dwellSec = 0.14f;
@@ -1127,6 +1465,7 @@ public class Plugin : BasePlugin
                     if (i == activeIndex)
                     {
                         var jitterSeed = Mathf.FloorToInt(Time.time * 30f); // ~30 раз/сек — быстрое "дёрганье"
+                        // EN: ~30 times/sec - fast "jitter"
                         var glitchHue = Hash01(i * 97 + jitterSeed * 53);
                         final = Color.HSVToRGB(glitchHue, 1f, 1f);
                         var jitter = Hash01(i * 307 + jitterSeed * 71);
@@ -1138,6 +1477,7 @@ public class Plugin : BasePlugin
             {
                 var bouncePhase = Mathf.Sin(t * 6f - i * 0.9f);
                 voffsetEm = Mathf.Max(0f, bouncePhase) * 0.18f; // буквы подпрыгивают вверх по очереди
+                // EN: letters bounce upward one after another
             }
 
             if (i == 0) iconSyncColor = final;
@@ -1174,6 +1514,11 @@ public class Plugin : BasePlugin
     // кадр, но список _tracked обычно короткий (несколько найденных TMP-текстов),
     // так что это дёшево. Остальные эффекты (pulse/glow/outline/иконка) добавим следующими
     // слоями поверх этого же механизма.
+    // EN: First layer of visual effects in the spirit of the reference NamePlate - Motions.Rainbow:
+    // the nickname shifts through colors (rotating the HSV hue over time). Called EVERY
+    // frame, but the _tracked list is usually short (a handful of found TMP texts),
+    // so it's cheap. The other effects (pulse/glow/outline/icon) will be added as further
+    // layers on top of this same mechanism.
     private static float _lastConfigReloadAt;
     private static DateTime _lastConfigMtime;
 
@@ -1184,6 +1529,9 @@ public class Plugin : BasePlugin
             // Раз в секунду ПРОВЕРЯЕМ .cfg на диске — чтобы правки, сделанные в лаунчере
             // ПОКА игра уже запущена (цвет/размер/скорость и т.п.), реально подхватывались
             // без перезапуска игры.
+            // EN: Once a second we CHECK the .cfg on disk - so edits made in the launcher
+            // WHILE the game is already running (color/size/speed etc.) actually get picked up
+            // without restarting the game.
             //
             // v1.10.22 — Стасян поймал микрофризы, которые пропадали при удалении DLL:
             // здесь БЕЗУСЛОВНО вызывался _configRef.Reload() каждую секунду — а это
@@ -1193,6 +1541,14 @@ public class Plugin : BasePlugin
             // сначала смотрим mtime файла (почти бесплатный вызов ОС, никакого чтения
             // содержимого), и реально дёргаем Reload() ТОЛЬКО если файл правда поменялся
             // с прошлой проверки — то есть реально что-то правили в лаунчере.
+            // EN: v1.10.22 - Stasyan caught micro-freezes that disappeared when the DLL was removed:
+            // here _configRef.Reload() used to be called UNCONDITIONALLY every second - and that's
+            // a full read of the file from disk plus re-parsing ALL settings again (even when
+            // nothing in the file changed), plus garbage from string parsing - there's your garbage
+            // collection/disk I/O once a second, exactly matching a "micro-freeze". Fixing it cheaply:
+            // first check the file's mtime (an almost-free OS call, no reading of the
+            // actual content), and only really call Reload() if the file actually changed
+            // since the last check - i.e. something was really edited in the launcher.
             if (Time.time - _lastConfigReloadAt > 1f)
             {
                 _lastConfigReloadAt = Time.time;
@@ -1215,6 +1571,9 @@ public class Plugin : BasePlugin
             // v1.10.33 — главный выключатель мода (кнопка на странице настроек лаунчера).
             // Стоит ПОСЛЕ проверки mtime конфига выше — значит, если выключить мод прямо
             // во время рейда, это подхватится в течение секунды, без перезапуска игры.
+            // EN: v1.10.33 - the mod's master switch (button on the launcher's settings page).
+            // Placed AFTER the config mtime check above - meaning if you disable the mod right
+            // in the middle of a raid, it's picked up within a second, with no game restart.
             if (!ModEnabled.Value)
             {
                 return;
@@ -1236,6 +1595,9 @@ public class Plugin : BasePlugin
             // IconEffectKinds: либо тот же цвет, что и ник (первая буква — как
             // представитель, если цвет по буквам разный), либо фиксированный из
             // конфига — по флагу IconSyncColor.
+            // EN: IconEffectKinds: either the same color as the nickname (the first letter as a
+            // stand-in, if the color differs by letter), or a fixed one from the
+            // config - controlled by the IconSyncColor flag.
             var iconColor = IconSyncColor.Value ? iconSyncRgb : ParseHexColor(IconColorHex.Value, Color.white);
 
             for (var i = _tracked.Count - 1; i >= 0; i--)
@@ -1253,6 +1615,12 @@ public class Plugin : BasePlugin
                 // v1.10.33 — новый слой свечения текста (см. CreateTextGlowChild): каждый кадр
                 // подгоняем размер под текущую длину ника (суффикс/анимация размера меняют её)
                 // и красим в цвет ника (первая буква — как представитель всего ника).
+                // EN: v1.10.33 - the new text-glow layer (see CreateTextGlowChild): every frame
+                // we resize it to the current nickname length (suffix/size animation change it)
+                // and tint it with the nickname's color (first letter as a stand-in for the whole nickname).
+                // EN: v1.10.33 - a new text-glow layer (see CreateTextGlowChild): every frame
+                // we resize it to match the current nickname length (suffix/size animation change it)
+                // and tint it with the nickname's color (first letter as a stand-in for the whole nickname).
                 if (!EnableGlow.Value)
                 {
                     if (_textGlow.TryGetValue(item, out var offGlow) && offGlow != null && offGlow.gameObject.activeSelf)
@@ -1292,8 +1660,16 @@ public class Plugin : BasePlugin
                         // их в один сплошной цвет ника, как монохромные seasonal-perks, нельзя
                         // (превратится в цветное пятно). Для них держим color = белый (картинка
                         // показывается как есть, альфа/прозрачность сохраняется).
+                        // EN: v1.10.17 - achievement icons/custom images are colored by themselves - tinting
+                        // them a single solid nickname color, like the monochrome seasonal-perks ones, isn't allowed
+                        // (it would turn into a colored blob). For these we keep color = white (the image is
+                        // shown as-is, with its alpha/transparency preserved).
                         icon.color = CurrentIconIsTintable ? iconColor : Color.white;
 
+                        // EN: v1.10.17 - achievement icons/custom images are colored by themselves - tinting
+                        // them a single solid nickname color, like the monochrome seasonal-perks ones, isn't allowed
+                        // (it would turn into a colored blob). For these we keep color = white (the image is
+                        // shown as-is, with its alpha/transparency preserved).
                         // v1.10.2 — братан заметил: в профиле/жетоне значок иногда САМ откатывается
                         // обратно на родной "L7" (а в чате держится). Причина — спрайт мы ставили
                         // ТОЛЬКО ОДИН РАЗ при обнаружении (SetupIcon); если игра потом сама обновляет
@@ -1301,6 +1677,13 @@ public class Plugin : BasePlugin
                         // Image.sprite обратно на нативный значок, а мы это никак не отслеживали.
                         // Переустанавливаем спрайт каждый кадр, как цвет и размер, — тогда игра
                         // физически не успевает "откатить" его надолго.
+                        // EN: v1.10.2 - bro noticed: in the profile/dog tag the icon sometimes rolls
+                        // back on its own to the native "L7" (while it holds in chat). Cause - we only set the sprite
+                        // ONCE on discovery (SetupIcon); if the game later refreshes
+                        // this panel on its own (e.g. when reopening the profile) it overwrites
+                        // Image.sprite back to the native icon, and we weren't tracking that at all.
+                        // We re-set the sprite every frame, just like color and size - then the game
+                        // physically doesn't get a chance to "roll it back" for long.
                         if (_ownChildIcons.Contains(icon) == false)
                         {
                             var sprite = GetIconSprite();
@@ -1313,6 +1696,8 @@ public class Plugin : BasePlugin
 
                         // v1.10.8 — каждый кадр гасим родные вложенные картинки значка (см.
                         // SetupIcon), на случай если игра сама их включает обратно.
+                        // EN: v1.10.8 - every frame we hide the neighbor icon's native nested images (see
+                        // SetupIcon), in case the game turns them back on by itself.
                         if (_iconHiddenChildren.TryGetValue(icon, out var hiddenChildren) && hiddenChildren != null)
                         {
                             foreach (var hc in hiddenChildren)
@@ -1327,6 +1712,12 @@ public class Plugin : BasePlugin
                         // от исходного размера подменённого значка) — вместе с ForceIgnoreLayout
                         // (см. SetupIcon) это и снимает оба старых ограничения: "не больше L7" и
                         // "не меняется на лету".
+                        // EN: Size - recomputed from config every frame (not just once on discovery),
+                        // so the IconScale/IconSize sliders in the launcher actually work live
+                        // while you're already in-game. IconSize is now the ABSOLUTE final size (independent
+                        // of the substituted icon's original size) - together with ForceIgnoreLayout
+                        // (see SetupIcon) this removes both old limitations: "no bigger than L7" and
+                        // "doesn't change live".
                         try
                         {
                             var baseS = IconSize.Value * IconScale.Value;
@@ -1334,15 +1725,23 @@ public class Plugin : BasePlugin
                             // v1.10.19 — старый .cfg мог сохранить значение "Glitch" (так эффект
                             // назывался до переименования в Spin) — подменяем, иначе эффект
                             // молча перестанет работать у тех, кто уже выбрал его раньше.
+                            // EN: v1.10.19 - an old .cfg might have the value "Glitch" saved (that's what the
+                            // effect used to be called before being renamed to Spin) - we remap it, otherwise the
+                            // effect would silently stop working for anyone who already picked it before.
                             if (effect == "Glitch") effect = "Spin";
 
                             // v1.10.20 — братан попросил регулировку скорости эффектов значка.
+                            // EN: v1.10.20 - bro asked for a speed control for icon effects.
                             var effectT = Time.time * IconEffectSpeed.Value;
 
                             // v1.10.3 — эффекты значка (как в референсном редакторе иконок):
                             // Pulse — размер "дышит", Flip — зеркальный разворот по X, Float —
                             // лёгкое покачивание по Y, Glow — увеличенный полупрозрачный ореол
                             // того же спрайта позади значка.
+                            // EN: v1.10.3 - icon effects (as in the reference icon editor):
+                            // Pulse - size "breathes", Flip - mirror flip on X, Float -
+                            // gentle bobbing on Y, Glow - an enlarged semi-transparent halo
+                            // of the same sprite behind the icon.
                             var pulseMul = effect == "Pulse" ? 1f + 0.12f * Mathf.Sin(effectT * 4f) : 1f;
                             var s = baseS * pulseMul;
 
@@ -1351,12 +1750,22 @@ public class Plugin : BasePlugin
                             // layout-группе через LayoutElement, что значок стал такого размера.
                             // Группа САМА корректно подвинет текст — это и есть то, для чего
                             // вообще существует LayoutGroup, нет смысла изобретать костыль рядом.
+                            // EN: v1.10.13 - instead of manually setting sizeDelta on an icon with layout disabled
+                            // (which is exactly what broke everything - see the comment on SetIconLayoutSize), we tell the
+                            // layout group, via LayoutElement, that the icon has become this size.
+                            // The group itself will correctly shift the text - that's the whole point of
+                            // having a LayoutGroup in the first place, no sense inventing a workaround next to it.
                             SetIconLayoutSize(icon, s);
                             // v1.10.30 — Стасян залил мне LogOutput.log напрямую: этот debug-лог
                             // (гейтился "раз в секунду", НО писался ОДИН РАЗ НА КАЖДЫЙ элемент
                             // _tracked, а их десятки — HUD, инвентарь, чат, персонаж и т.д.) рисовал
                             // пачку синхронных записей в лог КАЖДУЮ секунду. Чисто отладочный вывод,
                             // который уже выполнил свою роль — убираю совсем, а не просто реже.
+                            // EN: v1.10.30 - Stasyan sent me LogOutput.log directly: this debug log
+                            // (gated to "once a second", BUT written ONCE PER EACH _tracked
+                            // element, and there are dozens of them - HUD, inventory, chat, character, etc.) was dumping
+                            // a batch of synchronous log entries EVERY second. Purely debug output
+                            // that already served its purpose - removing it entirely rather than just making it less frequent.
 
                             // v1.10.19 — братан объяснил точнее: "крутится вокруг себя, не как
                             // колесо, а как человек поворачивается на месте" — т.е. вращение
@@ -1371,6 +1780,19 @@ public class Plugin : BasePlugin
                             // v1.10.31 — Стасян: клэмп минимальной ширины (v1.10.30) испортил
                             // вид везде, а не только на загрузочном экране — откатываю обратно
                             // на чистый косинус, как было.
+                            // EN: v1.10.19 - bro explained more precisely: "it spins in place, not like
+                            // a wheel, but like a person turning around on the spot" - i.e. rotation
+                            // around the VERTICAL axis (like a 3D turn), not a flat rotation
+                            // around Z (which looks like a top/wheel lying flat). A flat
+                            // 2D sprite has no real 3D, but rotation around the vertical axis
+                            // is faked with the classic trick: width (X scale) follows the
+                            // cosine of the rotation angle - the icon "narrows" into profile, passes
+                            // through the edge (scaleX=0) and "unfolds" mirrored - to the eye
+                            // this reads exactly as spinning around its own axis, not as a flat
+                            // disc spinning on a table.
+                            // v1.10.31 - Stasyan: clamping the minimum width (v1.10.30) ruined
+                            // the look everywhere, not just on the loading screen - reverting
+                            // to a plain cosine, as it was before.
                             float scaleX;
                             if (effect == "Spin")
                             {
@@ -1406,6 +1828,14 @@ public class Plugin : BasePlugin
                                     // не повторяет форму значка), поменьше размером, пульсирует
                                     // только яркость (альфа) — сама фигурка (icon.rectTransform выше)
                                     // по-прежнему не меняет размер для Glow.
+                                    // EN: v1.10.17 - bro: "you can see glow steps". Previously there were
+                                    // 3 copies of the ICON'S OWN SPRITE at different sizes - for a non-round
+                                    // image (achievements, custom image) this drew the shape's outline
+                                    // three times in a row, which looked like "steps". Now - ONE layer
+                                    // with a procedural soft round texture (GetGlowGradientSprite,
+                                    // doesn't repeat the icon's shape), smaller in size, pulsing
+                                    // only brightness (alpha) - the icon itself (icon.rectTransform above)
+                                    // still doesn't change size for Glow.
                                     var glow = layers[0];
                                     glow.gameObject.SetActive(true);
                                     var glowPulse = (Mathf.Sin(effectT * 2.5f) + 1f) / 2f; // 0..1
@@ -1426,12 +1856,18 @@ public class Plugin : BasePlugin
 
                         }
                         catch { /* не критично — просто не обновили размер в этом кадре */ }
+                        /* EN: not critical - we simply didn't update the size this frame */
 
                         // Эта подгонка позиции имеет смысл ТОЛЬКО для иконки, которую
                         // создали мы сами как дочерний объект текста (fallback-путь).
                         // Если иконка — это чужой объект (готовый игровой значок, который
                         // мы просто перекрасили "на месте", см. SetupIcon), он сидит в
                         // системе координат другого родителя, и этот пересчёт его сломает.
+                        // EN: This position adjustment only makes sense for an icon that
+                        // we created ourselves as a child object of the text (the fallback path).
+                        // If the icon is someone else's object (a ready-made in-game icon that
+                        // we just recolored "in place", see SetupIcon), it sits in
+                        // a different parent's coordinate system, and this recalculation would break it.
                         if (!_ownChildIcons.Contains(icon))
                         {
                             continue;
@@ -1445,6 +1881,14 @@ public class Plugin : BasePlugin
                         // Чиним: каждый кадр берём textBounds — реальные границы
                         // ОТРИСОВАННЫХ букв ника в тех же локальных координатах текста —
                         // и ставим иконку по факту к их левому краю, а не к краю рамки.
+                        // EN: The icon used to be nailed to the left edge of the text's RECTANGLE
+                        // (RectTransform). On some screens this rectangle is wider
+                        // than the nickname itself (e.g. it also reserves space for another
+                        // in-game icon like the level "L7") - because of that our icon
+                        // was drawn on top of that icon instead of in place of it/next to the nickname.
+                        // Fix: every frame we take textBounds - the actual bounds of the
+                        // RENDERED nickname letters in the same local text coordinates -
+                        // and position the icon against their actual left edge, not the frame's edge.
                         try
                         {
                             var rt = icon.rectTransform;
@@ -1458,14 +1902,21 @@ public class Plugin : BasePlugin
                             // ОДИН раз при создании и БЕЗ учёта IconScale — из-за этого ползунок
                             // "Scale" в лаунчере не действовал на неё на лету. Теперь, как и у
                             // подменённого значка, пересчитываем каждый кадр.
+                            // EN: v1.10.12 - previously the size of our own icon (fallback path) was set
+                            // ONCE on creation and WITHOUT accounting for IconScale - because of this the
+                            // "Scale" slider in the launcher had no effect on it live. Now, just like
+                            // the substituted icon, we recompute it every frame.
                             var ownSize = IconSize.Value * IconScale.Value;
                             rt.sizeDelta = new Vector2(ownSize, ownSize);
                             // v1.10.30 — тот же лишний лог, см. комментарий выше по этому же патчу.
+                            // EN: v1.10.30 - the same redundant log, see the comment above on this same patch.
                         }
                         catch
                         {
                             // не критично — просто не подвинули иконку в этом кадре,
                             // останется на предыдущей/стартовой позиции.
+                            // EN: not critical - we just didn't move the icon this frame,
+                            // it stays at its previous/starting position.
                         }
                     }
                 }
@@ -1481,6 +1932,10 @@ public class Plugin : BasePlugin
     // живой экземпляр панели (иначе Update() будет спамить лог 60 раз в
     // секунду). Используем набор идентификационных хэшей уже залогированных
     // экземпляров.
+    // EN: Same idea as SpyOnNamedMethod, but fires ONCE per each
+    // live panel instance (otherwise Update() would spam the log 60 times a
+    // second). We use a set of identifying hashes of already-logged
+    // instances.
     private static readonly System.Collections.Generic.HashSet<int> _loggedInstances = new();
 
     private static void SpyOnNamedMethodOnce(Harmony harmony, Type type, string methodName, string tag)
@@ -1530,10 +1985,19 @@ public class Plugin : BasePlugin
     // метод не сломал остальные). Postfix ничего не меняет — только логирует
     // имя метода и его аргументы. Это безопасно, даже если IL2CPP "склеил"
     // какой-то метод с чужим (максимум — лишняя строка в логе).
+    // EN: Diagnostic spy: hook a Postfix onto every method of the type that
+    // we manage to patch (each one - in its own try/catch, so one problematic
+    // method doesn't break the rest). The Postfix changes nothing - it only logs
+    // the method name and its arguments. This is safe even if IL2CPP "merged"
+    // some method with an unrelated one (at worst - an extra log line).
     // Точечный патч ТОЛЬКО одного метода по имени (а не всех методов типа —
     // так мы в прошлый раз случайно сломали ProcessCompactCells через shared
     // il2cpp body). Postfix ничего не мутирует — только читает дочерние
     // TMP-тексты панели и логирует их, чтобы увидеть реальную структуру UI.
+    // EN: A targeted patch on ONLY one named method (not every method of the type -
+    // that's how we accidentally broke ProcessCompactCells last time via a shared
+    // il2cpp body). The Postfix mutates nothing - it only reads the panel's child
+    // TMP texts and logs them, to see the real UI structure.
     private static void SpyOnNamedMethod(Harmony harmony, Type type, string methodName, string tag)
     {
         var postfixInfo = typeof(Plugin).GetMethod(nameof(AttributeBarsSpyPostfix), BindingFlags.Static | BindingFlags.NonPublic);
@@ -1568,6 +2032,11 @@ public class Plugin : BasePlugin
     // из EFT.Profile.get_Nickname — единственного геттера, который реально
     // вызывается как managed-метод), и дописываем к нему суффикс прямо в
     // живом TMP-компоненте. Это и есть строка "Tutor" в панели жетона.
+    // EN: The actual fix: among all of the panel's TMP texts we look for the one whose content
+    // EXACTLY matches the player's last known "raw" nickname (coming
+    // from EFT.Profile.get_Nickname - the only getter that's actually
+    // called as a managed method), and append the suffix to it directly in the
+    // live TMP component. This is the "Tutor" string on the dog tag panel.
     private static void FixNicknameTmpTexts(object __instance, string tag)
     {
         try
@@ -1607,22 +2076,31 @@ public class Plugin : BasePlugin
     }
 
     // (полное имя типа без "typeof", имя свойства) — резолвим КАЖДЫЙ по строке в своём try/catch.
+    // EN: (full type name without "typeof", property name) - each one resolved by string in its own try/catch.
     private static readonly (string typeName, string prop)[] Targets =
     {
         ("EFT.ProfileInfo", "Nickname"),
         ("EFT.ProfileInfoDescriptor", "Nickname"),
         ("EFT.DogTagComponentDescriptor", "Nickname"),
         ("EFT.InventoryLogic.DogtagComponent", "Nickname"), // сам предмет-жетон
+        // EN: the dog tag item itself
         ("EFT.ObserverBridge", "Nickname"),
         ("EFT.PlayerBridge", "Nickname"),
         ("JsonType.PlayerInfo", "Nickname"),
         ("ChatShared.ChatRoomMember+MemberInfo", "Nickname"), // чат (вложенный тип — через "+")
+        // EN: chat (nested type - via "+")
         ("ChatShared.UpdatableChatMember+UpdatableChatMemberInfo", "Nickname"), // чат
+        // EN: chat
         // ВЫКИНУЛИ: EFT.NextObservedPlayer.ObservedPlayerView/ObservedPlayerInfoContainer (NickName).
         // По логу подтвердилось — IL2CPP "склеил" этот геттер с внутренним геттером
         // манифеста ассет-бандлов (возвращал 'FileName'/'Crc'/'Dependencies' вместо ника),
         // наша дописка [TEST] портила служебные строки и ронála EFT.AssetsEnvironment
         // с ArgumentNullException. Всю ветку NextObservedPlayer пока не трогаем.
+        // EN: REMOVED: EFT.NextObservedPlayer.ObservedPlayerView/ObservedPlayerInfoContainer (NickName).
+        // Confirmed by the log - IL2CPP "merged" this getter with the internal getter
+        // of the asset bundle manifest (returned 'FileName'/'Crc'/'Dependencies' instead of the nickname),
+        // our suffix append corrupted internal strings and crashed EFT.AssetsEnvironment
+        // with an ArgumentNullException. Leaving the whole NextObservedPlayer branch untouched for now.
     };
 
     private static void PatchAllNicknameProperties(Harmony harmony)
@@ -1633,6 +2111,8 @@ public class Plugin : BasePlugin
         {
             // Резолвим тип по имени СТРОГО в try/catch — если он не найдётся или уронит
             // IL2CppInterop при попытке обернуть его, мы это поймаем и просто пропустим.
+            // EN: Resolve the type by name STRICTLY inside a try/catch - if it's not found or
+            // IL2CppInterop chokes trying to wrap it, we catch that and just skip it.
             Type type;
             try
             {
@@ -1692,6 +2172,24 @@ public class Plugin : BasePlugin
             // v1.10.33 — главный выключатель: если мод выключен в лаунчере, вообще не
             // трогаем ник (не запоминаем, не подменяем суффикс) — игра видит чистый
             // ник, как будто мода нет.
+            // EN: v1.10.22 - here too there used to be an unconditional Logger.LogInfo on EVERY call, and this
+            // postfix sits on the ENTIRE list of Nickname getters across the whole game (see
+            // Targets above - chat, dog tags, observer/player bridge, etc.), each of which
+            // the game calls constantly for EVERY visible player/bot/chat message.
+            // This is the most likely real source of the freezes (even more so than
+            // Profile_Nickname_Patch) - removing the log here too, it was diagnostic.
+            // v1.10.1 - bug: "".Contains("") == true, meaning any string "already contains" an EMPTY
+            // suffix, so with Suffix="" this condition used to ALWAYS be false and the block below never
+            // ran - breaking not just the suffix append but also (in Profile_Nickname_Patch)
+            // LastKnownNickname, which the entire rest of the coloring/icon logic depends on.
+            // v1.10.25 - same cheap check up front (see the comment in Profile_Nickname_Patch):
+            // if a manual nickname is set, we immediately discard anything that doesn't match, BEFORE Contains().
+            // This method sits on the longest list of getters in the whole game (Targets above),
+            // so the savings here matter even more.
+            // v1.10.28 - the same auto-protection without a manual field, see Profile_Nickname_Patch.
+            // v1.10.33 - master switch: if the mod is disabled in the launcher, we don't
+            // touch the nickname at all (don't remember it, don't apply the suffix) - the game sees a clean
+            // nickname, as if the mod weren't there.
             if (!ModEnabled.Value) return;
             if (string.IsNullOrEmpty(__result)) return;
             var manual = PlayerNickname.Value;
@@ -1793,6 +2291,34 @@ internal static class Profile_Nickname_Patch
         // запрещаем ЛЮБОМУ другому нику (ботам) его перезаписывать. Ручное поле (если заполнено)
         // остаётся приоритетнее и точнее — используем его, если оно задано.
         // v1.10.33 — главный выключатель мода: выключено — вообще не лезем в ник.
+        // EN: v1.10.22 - Stasyan: "the freezes are still there". FOUND IT: this getter is patched
+        // GLOBALLY (via harmony.PatchAll()) - it fires for EVERY profile,
+        // not just yours: for every bot/player in the raid, and the game itself calls
+        // Profile.Nickname very often (UI, nameplates, AI, etc.) - likely
+        // dozens of times per second PER BOT in the raid. And there used to be an unconditional
+        // Logger.LogInfo on EVERY such call - that's a real disk/console
+        // operation (string formatting + writing to the log), firing
+        // CONSTANTLY in the hottest spot of the game. This is the cause of the freezes that
+        // went away when the DLL was removed. Removing the log entirely - it was diagnostic,
+        // left over from debugging the old suffix bug, and logically no longer needed.
+        // v1.10.1 - the CRITICAL bug is right here: "string".Contains("") is always true, so
+        // with an empty Suffix (bro deliberately removed the suffix) the condition below was ALWAYS false,
+        // LastKnownNickname was never assigned - and DiscoverNicknameTexts depends on exactly that
+        // (and really the entire coloring/icon logic). Hence "without a suffix everything goes to default": the issue isn't
+        // the suffix itself, but this empty-string check.
+        // v1.10.25 - Stasyan: did the same check, but BEFORE Contains() and before everything else.
+        // Contains() walks the whole string character by character - if a manual nickname is set, the
+        // "this isn't even the right profile" check should be FIRST and cheapest, not last,
+        // otherwise on every call (and there are dozens per second PER BOT in the raid) we'd
+        // still run Contains() for nothing on 99% of profiles that get discarded right after anyway.
+        // v1.10.28 - Stasyan: "the substitution is still there" - meaning either you haven't filled in
+        // the nickname field yet, or you have, but this still shouldn't require manual action. Adding AUTO-PROTECTION
+        // that works EVEN WITHOUT the manual field: as soon as LastKnownNickname has received a
+        // non-empty value once (and the first call of this getter in a session is almost guaranteed to be YOUR
+        // profile, because bots haven't been created yet - they only appear once you load into a raid) -
+        // we forbid ANY other nickname (bots) from overwriting it. The manual field (if filled in)
+        // still takes priority and is more precise - we use it when it's set.
+        // v1.10.33 - the mod's master switch: disabled - we don't touch the nickname at all.
         if (!Plugin.ModEnabled.Value) return;
         if (string.IsNullOrEmpty(__result)) return;
         var manual = Plugin.PlayerNickname.Value;
@@ -1805,10 +2331,12 @@ internal static class Profile_Nickname_Patch
                  && __result != Plugin.LastKnownNickname + Plugin.Suffix)
         {
             return; // ник уже "пойман" один раз — это чужой профиль (бот), игнорируем
+            // EN: nickname already "caught" once - this is someone else's profile (a bot), ignore it
         }
         if (Plugin.Suffix.Length == 0 || !__result.Contains(Plugin.Suffix))
         {
             Plugin.LastKnownNickname = __result; // сохраняем "сырое" значение до суффикса
+            // EN: store the "raw" value, before the suffix
             __result += Plugin.Suffix;
         }
     }
@@ -1821,6 +2349,13 @@ internal static class Profile_Nickname_Patch
 // игра реально присваивает какому-то тексту новое содержимое, и это просто сравнение двух строк
 // (дёшево), а не обход всей сцены. Табличка с ником красится сразу же, как только у неё
 // появляется нужный текст — заодно решает и "ник появляется с задержкой 1-2 секунды".
+// EN: v1.10.29 - Stasyan measured the real numbers (10-66ms per FindObjectsByType call, growing over the
+// course of a raid) - periodic scanning of the ENTIRE scene is the source of the freezes. Instead of
+// searching for the nickname among all the scene's TMP texts every N seconds, we patch the setter of
+// TMPro.TMP_Text.text itself (the base class TextMeshProUGUI inherits from) - the postfix fires ONLY when
+// the game actually assigns new content to some text, and that's just comparing two strings
+// (cheap), not walking the whole scene. The nameplate gets colored as soon as it
+// gets the right text - which also fixes the "nickname appears with a 1-2 second delay" issue.
 [HarmonyPatch(typeof(TMPro.TMP_Text), nameof(TMPro.TMP_Text.text), MethodType.Setter)]
 internal static class TMP_Text_Set_Patch
 {
@@ -1829,6 +2364,7 @@ internal static class TMP_Text_Set_Patch
         try
         {
             // v1.10.33 — главный выключатель мода.
+            // EN: v1.10.33 - the mod's master switch.
             if (!Plugin.ModEnabled.Value) return;
             var nickname = Plugin.LastKnownNickname;
             if (string.IsNullOrEmpty(nickname)) return;
@@ -1843,6 +2379,8 @@ internal static class TMP_Text_Set_Patch
         {
             // тихо игнорируем — это горячий путь, вызывается очень часто для ЛЮБОГО TMP-текста
             // во всей игре, лишний Logger здесь был бы той же ошибкой, что мы уже чинили выше.
+            // EN: quietly ignore - this is a hot path, called very often for ANY TMP text
+            // in the whole game, an extra Logger call here would be the same mistake we already fixed above.
         }
     }
 }
@@ -1851,6 +2389,10 @@ internal static class TMP_Text_Set_Patch
 // кода, поэтому никаких рисков с shared il2cpp body. Раз в ~0.5с сканирует
 // все TMP-тексты сцены (см. Plugin.ScanAllNicknames) — покрывает чат, килфид,
 // статистику и главное меню без необходимости патчить каждый экран отдельно.
+// EN: Our own component, added to the game via ClassInjector - NOT a patch on someone else's
+// code, so no risk around a shared il2cpp body. About every ~0.5s it scans
+// all TMP texts in the scene (see Plugin.ScanAllNicknames) - covers chat, kill feed,
+// stats and the main menu without needing to patch each screen separately.
 public class NicknameWatcher : MonoBehaviour
 {
     public NicknameWatcher(IntPtr ptr) : base(ptr)
@@ -1863,6 +2405,7 @@ public class NicknameWatcher : MonoBehaviour
     private void Update()
     {
         // Анимация (перекраска уже найденных ников) — каждый кадр, список короткий.
+        // EN: Animation (recoloring already-found nicknames) - every frame, the list is short.
         Plugin.AnimateTrackedNicknames();
 
         _aliveTime += Time.deltaTime;
@@ -1876,6 +2419,15 @@ public class NicknameWatcher : MonoBehaviour
         // вообще не нужно. Оставляем ОДИН-ЕДИНСТВЕННЫЙ скан за всю сессию игры (через 5с после
         // старта, когда ник уже должен быть пойман) — только чтобы подобрать таблички, которые
         // могли получить текст ДО того, как патч встал на место. Дальше — никогда не сканируем.
+        // EN: v1.10.31 - Stasyan pinned down freezes at ~1-minute intervals and sent a new log:
+        // the "fallback scan" STILL consistently takes 60-120ms every time it
+        // fires, and it fired noticeably more often than the intended 10-30s (seems the periodic
+        // timer is itself unreliable around FPS hitches while loading/shooting).
+        // Since the main mechanism (the reactive patch on TMP_Text.text, TMP_Text_Set_Patch) already
+        // catches every new nameplate instantly without walking the scene - the periodic scan
+        // isn't needed at all. We keep exactly ONE scan for the whole game session (5s after
+        // start, by when the nickname should already be captured) - just to pick up nameplates that
+        // might have gotten their text BEFORE the patch was in place. After that - never scan again.
         if (!_didInitialScan && _aliveTime > 5f && !string.IsNullOrEmpty(Plugin.LastKnownNickname))
         {
             _didInitialScan = true;

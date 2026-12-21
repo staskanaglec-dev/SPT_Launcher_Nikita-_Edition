@@ -13,6 +13,10 @@ namespace SptLauncher;
 /// Читает/пишет его собственный конфиг BepInEx (BepInEx/config/com.stas.nicknameicon.cfg,
 /// см. BepInExConfig) и показывает живое превью — тот же ник с теми же радугой/пульсом/обводкой,
 /// что реально рисует мод в игре (один в один формулы из Plugin.cs: AnimateTrackedNicknames).</summary>
+/// <remarks>EN: Settings window for the NicknameIcon client mod (BepInEx/plugins/NicknameIcon.dll).
+/// Reads/writes its own BepInEx config (BepInEx/config/com.stas.nicknameicon.cfg,
+/// see BepInExConfig) and shows a live preview — the same nickname with the same rainbow/pulse/outline
+/// that the mod actually draws in-game (formulas ported 1:1 from Plugin.cs: AnimateTrackedNicknames).</remarks>
 public static class NicknameIconSettingsDialog
 {
     const string Guid = "com.stas.nicknameicon";
@@ -51,6 +55,7 @@ public static class NicknameIconSettingsDialog
         var iconFileName = BepInExConfig.GetString(cfg, "Icon", "FileName", "6a69cb535f87600b9a0fe43f.png");
 
         // ---------- живое превью: те же формулы, что в Plugin.AnimateTrackedNicknames/SetupOutline ----------
+        // EN: ---------- live preview: the same formulas as in Plugin.AnimateTrackedNicknames/SetupOutline ----------
         var previewName = AppState.I.Active?.Nickname;
         if (string.IsNullOrWhiteSpace(previewName)) previewName = "Tutor";
 
@@ -68,6 +73,9 @@ public static class NicknameIconSettingsDialog
         // Та же картинка, что реально грузит мод (seasonal-perks), тонированная через
         // OpacityMask — PNG монохромный на прозрачном фоне, так что заливка цветом поверх
         // его альфы даёт ровно тот же "тонированный значок", что и в игре.
+        // EN: The same image the mod actually loads (seasonal-perks), tinted via
+        // OpacityMask — the PNG is monochrome on a transparent background, so filling it with a color
+        // over its alpha gives exactly the same "tinted icon" as in-game.
         Bitmap? iconBitmap = null;
         try
         {
@@ -78,6 +86,7 @@ public static class NicknameIconSettingsDialog
             }
         }
         catch { /* нет картинки — просто не показываем иконку в превью, не критично */ }
+        /* EN: no image — just don't show the icon in the preview, not critical */
 
         var iconPreview = new Border
         {
@@ -154,6 +163,8 @@ public static class NicknameIconSettingsDialog
 
             // IconEffectKinds: та же логика, что в Plugin.AnimateTrackedNicknames —
             // либо цвет синхронизирован с радугой/пульсом ника, либо фиксированный хекс.
+            // EN: IconEffectKinds: same logic as in Plugin.AnimateTrackedNicknames —
+            // either the color is synced to the nickname's rainbow/pulse, or it's a fixed hex.
             if (iconBitmap != null)
             {
                 var showIcon = iconOn.IsChecked == true;
@@ -178,6 +189,8 @@ public static class NicknameIconSettingsDialog
 
         // любое изменение ползунка/галочки/текста — сразу видно в превью (без ожидания тика);
         // Tick() и так перечитывает .Value/.IsChecked/.Text каждый кадр, этого достаточно.
+        // EN: any slider/checkbox/text change is instantly visible in the preview (no need to wait for a tick);
+        // Tick() already re-reads .Value/.IsChecked/.Text every frame anyway, so this is enough.
 
         Control SliderRow(string label, Slider s, string fmt)
         {
@@ -287,6 +300,7 @@ public static class NicknameIconSettingsDialog
     }
 
     /// <summary>Тот же алгоритм, что UnityEngine.Color.HSVToRGB (s=0 даёт белый, не зависящий от hue).</summary>
+    /// <remarks>EN: The same algorithm as UnityEngine.Color.HSVToRGB (s=0 gives white, regardless of hue).</remarks>
     static Color HsvToColor(float h, float s, float v)
     {
         if (s <= 0f)

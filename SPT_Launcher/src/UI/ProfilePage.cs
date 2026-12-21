@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 namespace SptLauncher;
 
 /// <summary>Страница профиля: уровень, валюта, статистика, запуск игры (с вайпом по желанию).</summary>
+/// <remarks>EN: Profile page: level, currency, stats, launching the game (with an optional wipe).</remarks>
 public static class ProfilePage
 {
     public static Control Build(MainWindow w)
@@ -57,6 +58,10 @@ public static class ProfilePage
         // выключен, не важно) в папке текущей игры, иначе кнопке просто некуда вести.
         // DLL может лежать как прямо в plugins, так и во вложенной папке (BepInEx/plugins/NicknameIcon/...),
         // поэтому ищем рекурсивно, как и сама страница "Моды" (см. ModsPage.BuildClientSection).
+        // EN: The NicknameIcon settings button — only shown if the mod is actually installed (enabled or
+        // disabled, doesn't matter) in the current game folder, otherwise the button would have nowhere to go.
+        // The DLL can live either directly in plugins or in a nested folder (BepInEx/plugins/NicknameIcon/...),
+        // so we search recursively, same as the "Mods" page itself (see ModsPage.BuildClientSection).
         var gameDir = st.S.ResolveGameDir();
         var pluginsDir = Path.Combine(gameDir, "BepInEx", "plugins");
         var hasNicknameIcon = Directory.Exists(pluginsDir) && Directory.GetFiles(pluginsDir, "NicknameIcon.dll*", SearchOption.AllDirectories).Length > 0;

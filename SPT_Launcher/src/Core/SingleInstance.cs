@@ -1,6 +1,7 @@
 namespace SptLauncher;
 
 /// <summary>Защита от второго экземпляра: второй процесс будит первый и завершается.</summary>
+/// <remarks>EN: Protection against a second instance: the second process wakes the first and exits.</remarks>
 public sealed class SingleInstance : IDisposable
 {
     const string MutexName = "Local\\SPT_Launcher.Single";
@@ -19,6 +20,7 @@ public sealed class SingleInstance : IDisposable
     public bool IsFirst => _owner;
 
     /// <summary>Сообщает уже запущенному лаунчеру, что надо показать окно.</summary>
+    /// <remarks>EN: Tells the already-running launcher that it needs to show its window.</remarks>
     public void SignalFirst() { try { _event.Set(); } catch { } }
 
     public void Listen(Action onActivate)

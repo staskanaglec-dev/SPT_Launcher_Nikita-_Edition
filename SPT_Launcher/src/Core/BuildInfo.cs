@@ -3,6 +3,7 @@ using System.Reflection;
 namespace SptLauncher;
 
 /// <summary>Чтобы по лаунчеру было видно, какая именно сборка запущена.</summary>
+/// <remarks>EN: So the launcher shows which exact build is running.</remarks>
 public static class BuildInfo
 {
     public static string Text

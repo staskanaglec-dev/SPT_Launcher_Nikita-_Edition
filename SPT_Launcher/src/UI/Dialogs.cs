@@ -8,6 +8,7 @@ namespace SptLauncher;
 public static class Dialogs
 {
     /// <summary>Модальная форма: тело + кнопки OK/Отмена. validate возвращает текст ошибки или null.</summary>
+    /// <remarks>EN: A modal form: body + OK/Cancel buttons. validate returns an error text or null.</remarks>
     public static async Task<bool> Form(Window owner, string title, Control body, string ok, string cancel,
         Func<string?>? validate = null, bool danger = false, bool singleButton = false)
     {

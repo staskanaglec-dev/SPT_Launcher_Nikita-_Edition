@@ -17,6 +17,7 @@ public static class Program
         App.Single = single;
 
         // если прошлый сеанс не удалил маркер — он завершился аварийно (вылет нативного кода, убит процесс и т.п.)
+        // EN: if the previous session didn't remove the marker, it ended abnormally (native crash, process killed, etc.)
         try
         {
             if (File.Exists(RunningMarker))
@@ -41,6 +42,7 @@ public static class Program
         if (OperatingSystem.IsWindows())
         {
             // самый старый и совместимый способ вывода окна (без DirectComposition) — с ним окно не «моргает» и не пропадает
+            // EN: the oldest and most compatible way to present the window (without DirectComposition) — with it, the window doesn't "flicker" or disappear
             var opts = new Win32PlatformOptions { CompositionMode = new[] { Win32CompositionMode.RedirectionSurface } };
             if (Settings.Load().Renderer != "gpu") opts.RenderingMode = new[] { Win32RenderingMode.Software };
             b = b.With(opts);

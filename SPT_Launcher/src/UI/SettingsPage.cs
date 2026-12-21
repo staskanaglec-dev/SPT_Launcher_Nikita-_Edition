@@ -16,6 +16,7 @@ public static class SettingsPage
         var s = AppState.I.S;
 
         // ---- игра ----
+        // EN: ---- game ----
         var gamePath = new TextBox { Text = s.GamePath, Watermark = Loc.T("setGamePathAuto"), IsReadOnly = true, MinWidth = 320 };
         var browse = Ui.Btn("…", async () =>
         {
@@ -67,6 +68,7 @@ public static class SettingsPage
             Dialogs.Labeled(Loc.T("setServerExe"), Ui.Row(6, serverExe, browseExe)));
 
         // ---- интерфейс ----
+        // EN: ---- interface ----
         var lang = new ComboBox { MinWidth = 200 };
         foreach (var (code, name) in Loc.Languages) lang.Items.Add(new ComboBoxItem { Content = name, Tag = code });
         lang.SelectedIndex = Math.Max(0, Array.FindIndex(Loc.Languages, l => l.Code == s.Language));
@@ -77,6 +79,7 @@ public static class SettingsPage
             w.ApplyLanguage();
         };
         // ---- фон ----
+        // EN: ---- background ----
         var dimLabel = Ui.Txt(Loc.T("bgDim", (int)Math.Round(s.BackgroundDim * 100)), 12, Ui.Muted);
         var dim = new Slider { Minimum = 0, Maximum = 80, Value = s.BackgroundDim * 100, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
         dim.PropertyChanged += (_, e) =>
@@ -112,6 +115,7 @@ public static class SettingsPage
                 try
                 {
                     // копия рядом с лаунчером, чтобы фон не пропал, если исходник переместят
+                    // EN: a copy next to the launcher, so the background isn't lost if the source file is moved
                     dst = Path.Combine(Settings.Dir, "background" + Path.GetExtension(path).ToLowerInvariant());
                     if (!string.Equals(Path.GetFullPath(dst), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
                     {
@@ -138,6 +142,7 @@ public static class SettingsPage
         var iface = Section(Loc.T("setInterface"), Dialogs.Labeled(Loc.T("setLanguage"), lang), Dialogs.Labeled(Loc.T("setTheme"), swatches));
 
         // ---- окно ----
+        // EN: ---- window ----
         var window = Section(Loc.T("setWindow"),
             Toggle(Loc.T("setCloseTray"), s.CloseToTray, v => { s.CloseToTray = v; s.Save(); }),
             Toggle(Loc.T("setMinimize"), s.MinimizeOnLaunch, v => { s.MinimizeOnLaunch = v; s.Save(); }),
@@ -145,6 +150,7 @@ public static class SettingsPage
             Toggle(Loc.T("setAlwaysTop"), s.AlwaysOnTop, v => { s.AlwaysOnTop = v; w.Topmost = v; s.Save(); }));
 
         // ---- звуки ----
+        // EN: ---- sounds ----
         Control VolumeRow(string key, Func<int> get, Action<int> set, bool startSound)
         {
             var label = Ui.Txt(Loc.T(key, get()), 13, Ui.Muted);
@@ -156,6 +162,7 @@ public static class SettingsPage
                 label.Text = Loc.T(key, get());
             };
             // на отпускании ползунка сохраняем и проигрываем пример
+            // EN: on slider release, save and play a sample
             slider.PointerCaptureLost += (_, _) => { s.Save(); Sfx.Preview(startSound); };
             slider.DetachedFromVisualTree += (_, _) => s.Save();
             return new StackPanel { Spacing = 2, Children = { label, slider } };
@@ -165,6 +172,7 @@ public static class SettingsPage
             VolumeRow("soundHoverVol", () => s.SoundHoverVolume, v => s.SoundHoverVolume = v, false));
 
         // ---- эффекты кнопок (волна/глитч/молния, см. ButtonFxOverlay) ----
+        // EN: ---- button effects (wave/glitch/lightning, see ButtonFxOverlay) ----
         string[] fxPresets = { "#3fa9f5", "#ffb55c", "#7dff3a", "#ff4040", "#c060ff", "#ffffff" };
         var fxSwatches = new WrapPanel { MaxWidth = 300 };
         void RebuildFxSwatches()
@@ -221,10 +229,17 @@ public static class SettingsPage
         // «сети» (NetworkOverlay) — см. Settings.EffectsAllOff и его проверки в этих местах. Остальные
         // переключатели ниже при этом не сбрасываются (просто блокируются), чтобы при обратном
         // включении всё вернулось как было настроено.
+        // EN: "Disable all effects" doesn't just turn off wave/glitch/lightning — it mutes ALL
+        // launcher visual effects at once, in any theme: hover highlighting on buttons and banners
+        // (HoverGlow + banner frame highlight), Black Division smoke, Biohazard vapor, the "network"
+        // highlight (NetworkOverlay) — see Settings.EffectsAllOff and its checks in those places. The other
+        // toggles below aren't reset in the process (they're just disabled), so that turning this back
+        // off restores everything exactly as it was configured.
         var fxDisableAllToggle = Toggle(Loc.T("fxDisableAll"), s.EffectsAllOff, v =>
         {
             s.EffectsAllOff = v; s.Save();
             w.ApplyThemeColors(); // пересобирает Network/Bio/Smoke/ButtonFx.*Enabled; HoverGlow и подсветка баннера проверяют флажок сами, на лету
+            // EN: rebuilds Network/Bio/Smoke/ButtonFx.*Enabled; HoverGlow and the banner highlight check the flag themselves, on the fly
             fxWaveSw.IsEnabled = fxGlitchSw.IsEnabled = fxLightningSw.IsEnabled = hoverStyle.IsEnabled = fxSwatches.IsEnabled = !v;
             w.Toast(Loc.T("setSaved"));
         }, out _);
@@ -237,6 +252,7 @@ public static class SettingsPage
             Dialogs.Labeled(Loc.T("fxColor"), fxSwatches));
 
         // ---- счётчик FPS (раньше здесь была «Внешняя программа» — ей никто не пользовался) ----
+        // EN: ---- FPS counter (this used to be "External program" — nobody used it) ----
         var fpsCorner = new ComboBox { MinWidth = 320 };
         (string Key, string Label)[] corners =
         {
@@ -250,6 +266,7 @@ public static class SettingsPage
         fpsCorner.SelectionChanged += (_, _) =>
         {
             // выбор угла из списка — это отказ от ручного положения (если раньше окошко перетаскивали)
+            // EN: picking a corner from the list means abandoning the manual position (if the window was dragged before)
             if (fpsCorner.SelectedItem is ComboBoxItem { Tag: string k } && k != s.FpsOverlayCorner)
             {
                 s.FpsOverlayCorner = k; s.FpsOverlayUseManualPos = false; s.Save(); w.ApplyFpsOverlayStyle();
@@ -286,6 +303,8 @@ public static class SettingsPage
 
         // Кружки готовых цветов + (возвращаемый вторым элементом) Rebuild, чтобы снять/проставить
         // подсветку выбранного кружка и когда цвет меняют не кликом по кружку, а вводом hex-кода рядом.
+        // EN: Preset color swatches + (returned as the second element) Rebuild, to update
+        // the selected swatch's highlight even when the color is changed by typing a hex code instead of clicking a swatch.
         (Control panel, Action refresh) ColorSwatches(string[] presets, Func<string> get, Action<string> set)
         {
             var panel = new WrapPanel { MaxWidth = 300 };
@@ -319,6 +338,9 @@ public static class SettingsPage
         // Ручной ввод hex-кода цвета (#RRGGBB) рядом с готовыми кружками — для точной подстройки под
         // свою тему, когда ни один из пресетов не подходит. Enter/потеря фокуса применяют цвет; если
         // введённое не похоже на корректный hex — поле просто откатывается к текущему сохранённому цвету.
+        // EN: Manual hex color code input (#RRGGBB) next to the preset swatches — for fine-tuning
+        // to your own theme when none of the presets fit. Enter/losing focus applies the color; if
+        // the input doesn't look like a valid hex code, the field just reverts to the currently saved color.
         Control HexInput(Func<string> get, Action<string> set, Action afterCommit)
         {
             var tb = new TextBox { Text = get(), Width = 100, Watermark = "#RRGGBB" };
@@ -359,6 +381,7 @@ public static class SettingsPage
         fpsOpacity.DetachedFromVisualTree += (_, _) => s.Save();
 
         // ---- ручное положение (перетаскивание мышью в любое место экрана) ----
+        // EN: ---- manual position (dragging with the mouse anywhere on screen) ----
         var fpsPreviewToggle = Toggle(Loc.T("fpsPreviewShow"), false, v => w.ToggleFpsPreview(v));
         var fpsResetPos = Ui.Btn(Loc.T("fpsResetPos"), () =>
         {
@@ -366,6 +389,7 @@ public static class SettingsPage
         });
 
         // ---- эффект кромки подложки: пульсация / бегущая полоса / выключено ----
+        // EN: ---- backing edge effect: pulse / running stripe / off ----
         var fpsEdgeFx = new ComboBox { MinWidth = 320 };
         (string Key, string Label)[] edgeModes =
         {
@@ -389,6 +413,7 @@ public static class SettingsPage
         var fpsEdgeColor = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { fpsEdgeColorPanel, fpsEdgeColorHex, fpsEdgeColorAuto } };
 
         // ---- готовые рамки-картинки поверх подложки (присланы пользователем) ----
+        // EN: ---- preset frame images over the backing (provided by the user) ----
         (string Key, string? Res, string Label)[] frameOptions =
         {
             ("none", null, Loc.T("fpsFrameNone")),
@@ -471,6 +496,7 @@ public static class SettingsPage
             fpsFramePanel);
 
         // ---- вкладка «Сервер» ----
+        // EN: ---- "Server" tab ----
         var viewMode = new ComboBox { MinWidth = 320 };
         (string Key, string Label)[] viewModes =
         {
@@ -490,6 +516,7 @@ public static class SettingsPage
         var serverView = Section(Loc.T("setServerView"), Dialogs.Labeled(Loc.T("setServerView"), viewMode));
 
         // ---- время года ----
+        // EN: ---- season ----
         var seasonCurrentLabel = Ui.Txt("", 12, Ui.Muted, wrap: true);
         void RefreshSeasonLabel()
         {
@@ -520,6 +547,7 @@ public static class SettingsPage
             Ui.Btn(Loc.T("seasonRestart"), async () => await w.RestartLocalServerAsync()));
 
         // ---- диагностика ----
+        // EN: ---- diagnostics ----
         var trouble = Section(Loc.T("setTrouble"),
             Toggle(Loc.T("setDebug"), s.DebugLogging, v => { s.DebugLogging = v; Log.Debug = v; s.Save(); }),
             Toggle(Loc.T("setGpu"), s.Renderer == "gpu", v => { s.Renderer = v ? "gpu" : "software"; s.Save(); w.Toast(Loc.T("setGpuHint")); }),
@@ -549,6 +577,9 @@ public static class SettingsPage
         // окошко-предпросмотр счётчика FPS (см. fpsPreviewToggle выше) нужно только пока открыта эта
         // страница — уходя со страницы настроек, закрываем его само, не дожидаясь, пока пользователь
         // вспомнит выключить тумблер вручную.
+        // EN: the FPS counter preview window (see fpsPreviewToggle above) is only needed while this
+        // page is open — when leaving the settings page, we close it ourselves rather than waiting
+        // for the user to remember to turn off the toggle manually.
         root.DetachedFromVisualTree += (_, _) => w.ToggleFpsPreview(false);
         return new ScrollViewer { Content = new Border { Padding = new Thickness(24), Child = root } };
     }

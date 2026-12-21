@@ -6,9 +6,14 @@ namespace SptLauncher;
 /// с "## комментариями" и "# Setting type: ..." строками вокруг). Не переписывает файл целиком —
 /// находит нужную строку "Ключ = ..." внутри нужной секции и меняет в ней только значение после "=",
 /// остальное (комментарии, порядок, остальные секции) остаётся как сгенерировал сам BepInEx.</summary>
+/// <remarks>EN: Minimal reader/writer for BepInEx .cfg files (format like [Section] + "Key = Value",
+/// with "## comments" and "# Setting type: ..." lines around them). Does not rewrite the whole file —
+/// finds the needed "Key = ..." line inside the needed section and changes only the value after "=" in it,
+/// everything else (comments, order, other sections) stays as BepInEx itself generated it.</remarks>
 public static class BepInExConfig
 {
     /// <summary>Секция → (Ключ → Значение), как есть, без преобразования типов.</summary>
+    /// <remarks>EN: Section → (Key → Value), as-is, with no type conversion.</remarks>
     public static Dictionary<string, Dictionary<string, string>> Parse(string path)
     {
         var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
@@ -53,6 +58,8 @@ public static class BepInExConfig
 
     /// <summary>Меняет значение одной строки "Ключ = ..." внутри секции, остальной файл не трогает.
     /// Если ключ/секция не найдены — молча ничего не делает (на случай расхождения версии мода).</summary>
+    /// <remarks>EN: Changes the value of one "Key = ..." line inside a section, leaves the rest of the file untouched.
+    /// If the key/section is not found — silently does nothing (in case of a mod version mismatch).</remarks>
     public static void SetValue(string path, string section, string key, string value)
     {
         if (!File.Exists(path)) return;

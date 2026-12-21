@@ -1,14 +1,18 @@
 namespace SptLauncher;
 
 /// <summary>Параметры конкретной сборки SPT (взяты из оригинальных лаунчеров: класс Dropfiles).</summary>
+/// <remarks>EN: Parameters of a specific SPT build (taken from the original launchers: the Dropfiles class).</remarks>
 public sealed class SptFlavor
 {
     public string Key = "", Name = "";
     /// <summary>Файл клиентского мода и папка внутри BepInEx\plugins.</summary>
+    /// <remarks>EN: The client mod file and the folder inside BepInEx\plugins.</remarks>
     public string CoreDll = "", PluginFolder = "";
     /// <summary>SptVersionCompiledFor и SptCommitTag из лаунчера.</summary>
+    /// <remarks>EN: SptVersionCompiledFor and SptCommitTag from the launcher.</remarks>
     public string Version = "", CommitTag = "";
     /// <summary>Надпись «Издание» на главном экране по умолчанию.</summary>
+    /// <remarks>EN: The default "Edition" label on the main screen.</remarks>
     public string EditionLabel = "";
 
     public string CoreRelativePath => Path.Combine("BepInEx", "plugins", PluginFolder, CoreDll);

@@ -7,9 +7,11 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Палитра и маленькие фабрики элементов.</summary>
+/// <remarks>EN: Palette and small element factories.</remarks>
 public static class Ui
 {
     // Цвета берутся из текущей темы (см. Theme.cs)
+    // EN: colors come from the current theme (see Theme.cs)
     public static IBrush Bg => AppTheme.Cur.Bg;
     public static IBrush Sidebar => AppTheme.Cur.Sidebar;
     public static IBrush Panel => AppTheme.Cur.Panel;
@@ -45,6 +47,10 @@ public static class Ui
             // были прямоугольными — потому что у самих кнопок CornerRadius был 0 (острые углы),
             // и обводка/глоу (HoverGlow — DropShadowEffect) в точности повторяет эту же острую
             // форму. Скругляем кнопки — заодно скругляется и подсветка на hover.
+            // EN: v1.10.33 — Stasyan: in the Terragroup theme, the hover highlight/glow on buttons
+            // was rectangular — because the buttons themselves had CornerRadius 0 (sharp corners),
+            // and the outline/glow (HoverGlow — DropShadowEffect) exactly mirrors that same sharp
+            // shape. Rounding the buttons — which also rounds the hover highlight along with them.
             CornerRadius = new CornerRadius(8),
             MinWidth = minWidth,
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -52,12 +58,16 @@ public static class Ui
             // у Fluent по умолчанию на hover/press плавно анимируются свойства кнопки (в т.ч. размер
             // контента) — вместе с плашкой-картинкой «Играть» это дёргало букву «Р»; отключаем совсем,
             // подсветка и так идёт через HoverGlow
+            // EN: by default, Fluent smoothly animates button properties on hover/press (including content
+            // size) — combined with the "Play" image tile, this made the letter "Р" jitter; disabling it entirely,
+            // the highlight already comes through HoverGlow anyway
             Transitions = new Avalonia.Animation.Transitions(),
         };
         if (accent) { b.Background = AccentGradient; b.Foreground = BtnText; b.FontWeight = FontWeight.SemiBold; }
         else if (danger) { b.Background = Danger; b.Foreground = Brushes.White; }
         else { b.Background = Panel2; b.Foreground = Fg; b.BorderBrush = Line; b.BorderThickness = new Thickness(1); }
         // Fluent при наведении красит кнопку своим цветом и «съедает» градиент — задаём свои состояния
+        // EN: Fluent paints the button with its own color on hover and "eats" the gradient — so we set our own states
         var hoverBg = accent ? AccentGradient : danger ? Danger : Line;
         b.Resources["ButtonBackgroundPointerOver"] = hoverBg;
         b.Resources["ButtonBackgroundPressed"] = hoverBg;

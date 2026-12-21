@@ -7,10 +7,13 @@ using Avalonia.Threading;
 namespace SptLauncher;
 
 /// <summary>Список серверов: добавление, правка, удаление, живой статус.</summary>
+/// <remarks>EN: The server list: adding, editing, deleting, live status.</remarks>
 public static class ServersPage
 {
     // подвкладки «Серверы» / «Моды» внутри раздела — простой переключатель двумя кнопками
     // (у кнопки текущей подвкладки включён акцентный стиль через параметр accent у Ui.Btn)
+    // EN: the "Servers" / "Mods" sub-tabs inside the section — a simple two-button switcher
+    // (the button of the current sub-tab has the accent style turned on via Ui.Btn's accent parameter)
     public static Control Build(MainWindow w)
     {
         var tabsHost = new ContentControl();
@@ -52,6 +55,7 @@ public static class ServersPage
         };
 
         // опрос статусов, пока страница на экране
+        // EN: poll statuses while the page is on screen
         var cts = new CancellationTokenSource();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         async Task Poll()

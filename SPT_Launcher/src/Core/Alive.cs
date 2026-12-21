@@ -4,6 +4,8 @@ namespace SptLauncher;
 /// «Чёрный ящик»: фоновый таймер раз в 3 с пишет в файл время жизни процесса и последний отклик окна.
 /// На следующем запуске из него видно, когда именно и в каком состоянии процесс перестал жить.
 /// </summary>
+/// <remarks>EN: "Black box": a background timer every 3 seconds writes the process lifetime and the window's last response to a file.
+/// On the next launch, it shows exactly when and in what state the process stopped living.</remarks>
 public static class Alive
 {
     static string FilePath => Path.Combine(Settings.Dir, "SPT_Launcher-alive.txt");
@@ -12,6 +14,7 @@ public static class Alive
     static volatile string _windowState = "start";
 
     /// <summary>Вызывается из UI-потока каждую секунду: «окно отзывается» + его состояние.</summary>
+    /// <remarks>EN: Called from the UI thread every second: "window is responding" + its state.</remarks>
     public static void UiBeat(string windowState)
     {
         Interlocked.Exchange(ref _uiStampTicks, DateTime.Now.Ticks);
@@ -19,6 +22,7 @@ public static class Alive
     }
 
     /// <summary>Если прошлый сеанс оставил запись — переносим её в лог.</summary>
+    /// <remarks>EN: If the previous session left a record — carry it over into the log.</remarks>
     public static void ReportPrevious()
     {
         try
@@ -44,6 +48,7 @@ public static class Alive
     }
 
     /// <summary>Штатный выход — запись больше не нужна.</summary>
+    /// <remarks>EN: Normal exit — the record is no longer needed.</remarks>
     public static void Stop()
     {
         try { _timer?.Dispose(); File.Delete(FilePath); } catch { }

@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 namespace SptLauncher;
 
 /// <summary>Клиент /launcher/v2 API сервера SPT.</summary>
+/// <remarks>EN: Client for the SPT server's /launcher/v2 API.</remarks>
 public sealed class SptApi
 {
     static readonly HttpClient Http = Create();
@@ -13,6 +14,7 @@ public sealed class SptApi
     static HttpClient Create()
     {
         // у локальных серверов SPT самоподписанный сертификат
+        // EN: local SPT servers have a self-signed certificate
         var h = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
         return new HttpClient(h) { Timeout = TimeSpan.FromSeconds(15) };
     }
@@ -21,12 +23,14 @@ public sealed class SptApi
     public SptApi(ServerEntry s) => _base = s.BaseUrl;
 
     // ---------- транспорт ----------
+    // EN: ---------- transport ----------
     async Task<JsonNode?> SendAsync(HttpMethod m, string path, JsonNode? body, CancellationToken ct, TimeSpan? timeout = null)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(timeout ?? TimeSpan.FromSeconds(15));
         using var req = new HttpRequestMessage(m, _base + path);
         // как в оригинальном лаунчере: тело запроса — JSON, сжатый zlib, без заголовка Content-Type
+        // EN: as in the original launcher: the request body is JSON, zlib-compressed, with no Content-Type header
         if (body is not null) req.Content = new ByteArrayContent(Compress(Encoding.UTF8.GetBytes(body.ToJsonString())));
         Log.Info($"{m} {req.RequestUri}");
         using var resp = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
@@ -34,9 +38,11 @@ public sealed class SptApi
         var bytes = await resp.Content.ReadAsByteArrayAsync(cts.Token).ConfigureAwait(false);
         var text = Decode(bytes);
         Log.Info($"<- {path}: {(text.Length > 300 ? text[..300] + "…" : text)}"); // ответ сервера виден в логе при включённом подробном режиме
+        // EN: the server's response is visible in the log when verbose mode is enabled
         if (string.IsNullOrWhiteSpace(text)) return null;
         try { return JsonNode.Parse(text); }
         catch { return JsonValue.Create(text); } // например "pong!"
+        // EN: e.g. "pong!"
     }
 
     static byte[] Compress(byte[] data)
@@ -47,6 +53,7 @@ public sealed class SptApi
     }
 
     /// <summary>Сервер может отдать zlib-сжатый ответ: пробуем распаковать, иначе читаем как текст.</summary>
+    /// <remarks>EN: The server may return a zlib-compressed response: we try to decompress it, otherwise read it as text.</remarks>
     static string Decode(byte[] b)
     {
         if (b.Length > 2 && b[0] == 0x78)
@@ -79,6 +86,7 @@ public sealed class SptApi
     }
 
     // ---------- методы ----------
+    // EN: ---------- methods ----------
     public async Task<bool> PingAsync(CancellationToken ct = default, int seconds = 4)
     {
         try

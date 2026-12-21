@@ -14,6 +14,14 @@ namespace SptLauncher;
 ///  • от линии шапки время от времени отрываются тяжёлые капли слизи.
 /// Слой не принимает мышь и рисуется только когда включён темой (BioFx).
 /// </summary>
+/// <remarks>
+/// EN:
+/// "Biological waste" effects for the Biohazard theme:
+///  • hovering a green element makes evaporating green smoke rise from it;
+///  • clicking triggers a smoke burst and drop splashes;
+///  • heavy slime drops occasionally detach from the header line.
+/// The layer doesn't capture the mouse and is only rendered when enabled by the theme (BioFx).
+/// </remarks>
 public sealed class BioOverlay : Control
 {
     public static BioOverlay? Current { get; private set; }
@@ -34,6 +42,7 @@ public sealed class BioOverlay : Control
     bool _enabled, _paused;
 
     // мягкие «клубы» дыма: радиальный градиент от плотного центра к прозрачному краю
+    // EN: soft "puffs" of smoke: a radial gradient from a dense center to a transparent edge
     static readonly IBrush[] Tones =
     {
         Soft("#8cff45"), Soft("#6fe03a"), Soft("#b9ff80"),
@@ -74,6 +83,7 @@ public sealed class BioOverlay : Control
     }
 
     // ---------- «зелёные» элементы ----------
+    // EN: ---------- "green" elements ----------
     public void Register(Control c)
     {
         if (_attached.TryGetValue(c, out _)) return;
@@ -92,6 +102,7 @@ public sealed class BioOverlay : Control
     }
 
     // ---------- рождение частиц ----------
+    // EN: ---------- particle spawning ----------
     void SpawnPuff(Rect r, double strength = 1)
     {
         if (_puffs.Count > 320) return;
@@ -127,12 +138,14 @@ public sealed class BioOverlay : Control
     }
 
     // ---------- такт анимации ----------
+    // EN: ---------- animation tick ----------
     void Tick()
     {
         var now = _clock.Elapsed.TotalSeconds;
         var dt = Math.Min(now - _last, 0.1); _last = now;
 
         // испарение от наведённых элементов
+        // EN: evaporation from hovered elements
         foreach (var c in _hovered.ToList())
         {
             var r = RectOf(c);
@@ -143,6 +156,7 @@ public sealed class BioOverlay : Control
         }
 
         // капли слизи от линии шапки
+        // EN: slime drops from the header line
         if (now >= _nextDrip && _drips.Count < 4 && Bounds.Width > 400)
         {
             _drips.Add(new Drip { X = 250 + _rnd.NextDouble() * (Bounds.Width - 330), Y0 = 105, Y = 105, Form = 1.0 + _rnd.NextDouble() * 0.7, Dist = 50 + _rnd.NextDouble() * 110 });
@@ -162,6 +176,7 @@ public sealed class BioOverlay : Control
                 if (d.Y - d.Y0 >= d.Dist)
                 {
                     // упала — испаряется маленьким облачком
+                    // EN: hit the ground — evaporates as a small puff
                     for (var k = 0; k < 4; k++) _puffs.Add(new Puff { X = d.X + (_rnd.NextDouble() - 0.5) * 6, Y = d.Y, Vx = (_rnd.NextDouble() - 0.5) * 18, Vy = -(14 + _rnd.NextDouble() * 24), Life = 0.9, S0 = 4, S1 = 15, Seed = _rnd.NextDouble() * 6.28, Tone = 1 });
                     _drips.RemoveAt(i);
                 }
@@ -193,12 +208,14 @@ public sealed class BioOverlay : Control
     }
 
     // ---------- отрисовка ----------
+    // EN: ---------- rendering ----------
     public override void Render(DrawingContext ctx)
     {
         if (!_enabled) return;
         try
         {
             // капли слизи
+            // EN: slime drops
             foreach (var d in _drips)
             {
                 double cx = d.X, cy, rx, ry, alpha = 1;
@@ -207,6 +224,7 @@ public sealed class BioOverlay : Control
                     var p = Math.Min(1, d.Age / d.Form);
                     rx = 2.2 + 1.5 * p; ry = 2.2 + 1.0 + 6.0 * p * p; cy = d.Y0 + ry * 0.7;
                     ctx.DrawLine(new Pen(Slime, 2.2), new Point(cx, d.Y0), new Point(cx, cy - ry * 0.5));   // тянущаяся нить
+                    // EN: the stretching thread of slime
                 }
                 else
                 {
@@ -214,15 +232,18 @@ public sealed class BioOverlay : Control
                     var left = d.Dist - (d.Y - d.Y0); alpha = Math.Clamp(left / 35.0, 0, 1);
                 }
                 using (ctx.PushOpacity(0.38 * alpha)) ctx.DrawEllipse(Tones[1], null, new Point(cx, cy), rx * 3.2, ry * 2.2);   // свечение
+                // EN: glow
                 using (ctx.PushOpacity(alpha))
                 {
                     ctx.DrawEllipse(SlimeDark, null, new Point(cx, cy + 0.6), rx + 0.6, ry + 0.6);
                     ctx.DrawEllipse(Slime, null, new Point(cx, cy), rx, ry);
                     ctx.DrawEllipse(Brushes.White, null, new Point(cx - rx * 0.35, cy - ry * 0.35), rx * 0.28, ry * 0.22);   // блик
+                    // EN: highlight
                 }
             }
 
             // дым
+            // EN: smoke
             foreach (var p in _puffs)
             {
                 var t = p.Age / p.Life;
@@ -232,6 +253,7 @@ public sealed class BioOverlay : Control
             }
 
             // брызги
+            // EN: splashes
             foreach (var d in _drops)
             {
                 var a = 1 - d.Age / d.Life;

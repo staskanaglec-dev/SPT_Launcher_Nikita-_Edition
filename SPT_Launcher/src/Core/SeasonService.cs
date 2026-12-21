@@ -20,11 +20,32 @@ namespace SptLauncher;
 /// сервер читает при старте в тот же WeatherConfig. Это переживает перезапуск и подхватывается
 /// ПОЛНОСТЬЮ (включая внешний вид ботов и торговцев), но только при следующем запуске сервера —
 /// поэтому после смены сезона нужно перезапустить сервер (кнопка рядом в настройках это делает).
+/// <remarks>
+/// EN: Forces a season change on the SPT server — without the GiveUI mod and without the chat commands
+/// "itsonlysnowalan"/"givemesunshine". These commands (which GiveUI itself uses) were figured out by
+/// decompiling SPTarkov.Server.Core.dll: they change the WeatherConfig.OverrideSeason field on the fly
+/// in the server's memory, which GetActiveWeatherSeason() honestly plugs into the weather of any raid —
+/// on its own that's working code. But since this value only lives in RAM and
+/// the server reads configs/weather.json exactly once at startup, the change only lasts until the
+/// server restarts, and part of the things (bot appearance, seasonal trader goods), which are
+/// applied once at startup via PostDbLoadService, aren't recalculated at all by a live chat command —
+/// hence the complaints of "it doesn't work for anyone": the effect is either not visible (a new
+/// raid is needed), or disappears after the very first server restart, or never touches bots/
+/// traders at all.
+///
+/// Instead, we edit the configs/weather.json file itself (the overrideSeason key) — the very same one that
+/// the server reads at startup into that same WeatherConfig. This survives a restart and is picked up
+/// COMPLETELY (including bot and trader appearance), but only on the next server launch —
+/// so after changing the season you need to restart the server (the button next to it in settings does this).
+/// </remarks>
 public static class SeasonService
 {
     /// <summary>SeasonType сервера (SPTarkov.Server.Core.Models.Enums) — значения подтверждены
     /// декомпиляцией (ForceSnowMessageHandler=2, ForceSummerMessageHandler=0) и самим файлом
     /// weather.json → seasonDates (так же пронумерованы остальные).</summary>
+    /// <remarks>EN: The server's SeasonType (SPTarkov.Server.Core.Models.Enums) — values confirmed
+    /// by decompilation (ForceSnowMessageHandler=2, ForceSummerMessageHandler=0) and by the
+    /// weather.json → seasonDates file itself (the rest are numbered the same way).</remarks>
     public static readonly (int Value, string Key)[] Seasons =
     {
         (0, "seasonSummer"),
@@ -46,6 +67,7 @@ public static class SeasonService
     }
 
     /// <summary>Текущее принудительное значение (null — автоматически по дате) или null при ошибке/отсутствии файла.</summary>
+    /// <remarks>EN: The current forced value (null — automatic by date) or null on error/missing file.</remarks>
     public static bool TryGetCurrent(Settings s, out int? season, out string error)
     {
         season = null;
@@ -65,6 +87,8 @@ public static class SeasonService
 
     /// <summary>Пишет overrideSeason (null = снять принудительный сезон, вернуться к автоопределению по дате).
     /// Трогает только этот один ключ — остальной файл (сезоны по датам, настройки ускорения и т.д.) не меняется.</summary>
+    /// <remarks>EN: Writes overrideSeason (null = clear the forced season, return to automatic date-based detection).
+    /// Touches only this one key — the rest of the file (seasons by date, acceleration settings, etc.) is unchanged.</remarks>
     public static bool SetOverride(Settings s, int? season, out string error)
     {
         error = "";

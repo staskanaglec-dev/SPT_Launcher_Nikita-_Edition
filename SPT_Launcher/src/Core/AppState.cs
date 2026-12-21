@@ -1,6 +1,7 @@
 namespace SptLauncher;
 
 /// <summary>Состояние сессии: выбранный сервер, профили, страницы модов.</summary>
+/// <remarks>EN: Session state: selected server, profiles, mod pages.</remarks>
 public sealed class AppState
 {
     public static AppState I { get; } = new();
@@ -26,6 +27,7 @@ public sealed class AppState
     }
 
     /// <summary>Подключение по шагам. Возвращает null или текст ошибки.</summary>
+    /// <remarks>EN: Connects step by step. Returns null or the error text.</remarks>
     public async Task<string?> ConnectAsync(ServerEntry server, IProgress<string> progress, CancellationToken ct)
     {
         var api = new SptApi(server);
@@ -47,12 +49,16 @@ public sealed class AppState
             progress.Report(Loc.T("stepMods"));
             List<ModPage> mods;
             try { mods = await api.ModPagesAsync(ct); } catch { mods = new(); } // старые серверы без mod-pages
+            // EN: old servers without mod-pages
 
             Server = server; Api = api; SptVersion = ver; Editions = editions; Profiles = profiles; ModPages = mods; Active = null;
 
             // Автообновление надписи «Издание»: сервер (/launcher/v2/version) сам знает свою актуальную
             // версию/билд/коммит, так что при каждом подключении подтягиваем это в S.EditionText вместо
             // того, чтобы руками править захардкоженный SptFlavor после каждого патча SPT.
+            // EN: Auto-update the "Edition" label: the server (/launcher/v2/version) always knows its current
+            // version/build/commit, so on every connection we pull it into S.EditionText instead of
+            // manually editing the hardcoded SptFlavor after every SPT patch.
             if (!string.IsNullOrWhiteSpace(ver) && S.EditionText != ver)
             {
                 S.EditionText = ver;

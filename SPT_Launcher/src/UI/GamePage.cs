@@ -13,6 +13,11 @@ namespace SptLauncher;
 /// 1162×652 у Black Division — у неё более широкая боковая планка под присланную рамку, см. ниже):
 /// три баннера, логотип, «Изменить тему» + «Настройки», панель с версией/изданием/сервером и кнопка «Играть».
 /// </summary>
+/// <remarks>
+/// EN: The main "Game" screen following the BSG launcher layout (window 1426×757, page area 1198×652, or
+/// 1162×652 for Black Division — it has a wider side bar for the supplied frame, see below):
+/// three banners, the logo, "Change theme" + "Settings", a panel with version/edition/server, and a "Play" button.
+/// </remarks>
 public static class GamePage
 {
     public static Control Build(MainWindow w)
@@ -21,6 +26,8 @@ public static class GamePage
         var t = AppTheme.Cur;
         // Black Division использует более широкую боковую планку (под присланную рамку целиком на окно,
         // см. Assets.SidebarWidthBD/MainWindow._bdFrame) — холст страницы у неё уже уже, чем у остальных тем.
+        // EN: Black Division uses a wider side bar (for the supplied frame covering the whole window,
+        // see Assets.SidebarWidthBD/MainWindow._bdFrame) — its page canvas is narrower than for the other themes.
         double PageW = t.FrameFx ? Assets.WindowWidth - Assets.SidebarWidthBD : Assets.BgWidth;
         double PageH = Assets.WindowHeight - 105;
         var c = new Canvas { Width = PageW, Height = PageH, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
@@ -37,21 +44,45 @@ public static class GamePage
         // НАШЕЙ рамки (1086×632 нативных px) к внутренней области образца (1111×694 px). Из-за этого
         // всё правое содержимое (заголовок/баннеры/панель/кнопка) сдвинуто далеко вправо и выше, чем
         // было раньше (BdX=460) — на образце оно прижато к правому краю рамки, а не к бойцу.
+        // EN: ----- the soldier and the frame (Black Division) — one ready-made image supplied by the user covering the WHOLE WINDOW
+        // (see MainWindow._bdFrame, used 1:1 without scaling). The banners and the "Play" button are
+        // user-supplied images of a specific size, used as-is, WITHOUT stretching
+        // (per their explicit request).
+        //
+        // All coordinates below were taken PIXEL BY PIXEL from the sample obrazes_BD_2l.jpg (1440×804) and recalculated to
+        // our frame's scale with the formula: canvasX = (absX_in_sample − 277) × 0.9775,
+        // canvasY = (absY_in_sample − 58) × 0.9107 − 45, where 277/58 are the left/top edge of the sample's
+        // interior (bezel-less) area, and 0.9775/0.9107 is the ratio of our frame's interior area width/height
+        // (1086×632 native px) to the sample's interior area (1111×694 px). Because of this
+        // all the right-side content (title/banners/panel/button) is shifted much further right and up than
+        // it was before (BdX=460) — in the sample it's pressed against the frame's right edge, not the soldier.
         const double TitleX = 745, TitleY = -56;
         const double Banner1X = 767, Banner1Y = 95;    // UNTAR CONTROL — опорная колонка (escapefromtarkov_bd)
+        // EN: UNTAR CONTROL — the reference column (escapefromtarkov_bd)
         // SP MOD и квадрат профиля выровнены ПО ЛЕВОМУ краю той же колонки, что и UNTAR CONTROL (Banner1X),
         // а не отдельно — раньше у них был свой, чуть другой X, из-за чего колонка «гуляла» по ширине.
+        // EN: SP MOD and the profile square are aligned to the LEFT edge of the same column as UNTAR CONTROL (Banner1X),
+        // not separately — previously they had their own, slightly different X, which made the column "wander" in width.
         const double Banner2X = Banner1X, Banner2Y = 285;       // SP MOD
         const double Banner3X = Banner1X + 141 + 12, Banner3Y = 285; // квадрат с фото профиля (141 — ширина SP MOD, 12 — зазор)
+        // EN: the profile photo square (141 — SP MOD width, 12 — gap)
         // Кнопка «Играть» выровнена по ПРАВОМУ краю той же колонки (Banner1X + 296 — ширина UNTAR CONTROL),
         // а не стоит на своём произвольном месте правее баннеров.
+        // EN: the "Play" button is aligned to the RIGHT edge of the same column (Banner1X + 296 — UNTAR CONTROL width),
+        // rather than sitting at some arbitrary spot to the right of the banners.
         const double RowPlayX = Banner1X + 296 - 190, RowPlayY = 444; // 190 — ширина картинки кнопки
+        // EN: 190 — the button image's width
         // Панель версии/издания — левее кнопки «Играть» с тем же зазором (8), чтобы они не наезжали друг на друга.
+        // EN: the version/edition panel — to the left of the "Play" button with the same gap (8), so they don't overlap.
         const double RowPanelX = RowPlayX - 8 - 300, RowPanelY = 451; // 300 — ширина панели
+        // EN: 300 — the panel's width
         const double LinksX = RowPanelX, LinksY = 552;       // «Изменить тему» / «Настройки»
+        // EN: "Change theme" / "Settings"
 
         // ----- баннеры: у тем с FrameFx (Black Division) — узкая колонка справа от бойца (большой
         // баннер + два маленьких квадрата, как на образце), у остальных — привычный ряд из трёх -----
+        // EN: ----- banners: for themes with FrameFx (Black Division) — a narrow column to the right of the soldier (a big
+        // banner + two small squares, as in the sample), for the rest — the usual row of three -----
         Control b1, b2, b3;
         if (t.FrameFx)
         {
@@ -60,7 +91,13 @@ public static class GamePage
             // самого верха окна, вровень со вкладками/иконкой игрока в шапке, а не ниже неё с большим
             // отступом — поэтому здесь он выше холста (отрицательный Y); холст это не обрезает (Canvas не
             // обрезает детей по умолчанию), просто рисует чуть выше своего начала, в зоне шапки.
+            // EN: The layout was built to match the sample (measured pixel by pixel from the supplied screenshot obrazes_BD_2l.jpg,
+            // with its proportions recalculated for our 1426×757 window): in the sample the title starts almost at
+            // the very top of the window, level with the tabs/player icon in the header, not below it with a big
+            // margin — so here it's above the canvas (negative Y); the canvas doesn't clip it (Canvas doesn't
+            // clip children by default), it just draws a bit above its own start, in the header zone.
             const double titleW = 330, titleH = titleW * 160 / 295; // соотношение сторон исходного логотипа (logo_EFT_BD.png, 295×160)
+            // EN: aspect ratio of the original logo (logo_EFT_BD.png, 295×160)
             const double eftW = 296, eftH = 166, sqW = 141;
             if (!string.IsNullOrEmpty(t.TitleImage))
             {
@@ -85,6 +122,7 @@ public static class GamePage
         w.Network.Register("b3", b3, Loc.T("navProfiles"));
 
         // ----- свечение под кнопкой «Играть» -----
+        // EN: ----- glow under the "Play" button -----
         var glowColor = t.Glow;
         Put(c, new Border
         {
@@ -100,6 +138,7 @@ public static class GamePage
         }, t.FrameFx ? RowPanelX - 28 : 770, t.FrameFx ? RowPanelY - 11 : 470);
 
         // ----- логотип Escape from Tarkov (пропускаем, если тема явно просит пустой — например, Black Division) -----
+        // EN: ----- Escape from Tarkov logo (skipped if the theme explicitly asks for none — e.g. Black Division) -----
         if (!string.IsNullOrEmpty(t.GameLogoResource))
         {
             var gameLogo = new Image { Source = Assets.Get(t.GameLogoResource) ?? Assets.Get("eft_logo.png"), Width = t.GameLogoWidth, Stretch = Stretch.Uniform };
@@ -108,6 +147,7 @@ public static class GamePage
         }
 
         // ----- «Изменить тему» и «Настройки» -----
+        // EN: ----- "Change theme" and "Settings" -----
         var muted = Ui.B("#a7b0b4");
         if (t.Light) muted = Ui.B("#4b5760");
         var themeBtn = LinkButton(Icons.Palette(muted), Loc.T("changeTheme"), muted, false);
@@ -129,6 +169,11 @@ public static class GamePage
         // см. Assets.ContentSafeHeightBD), а вот по горизонтали запас большой: сама строка не прижата к
         // ширине узкой панели (300px) — под ней открытый холст аж до безопасного правого края
         // (Assets.ContentSafeWidthBD), поэтому третья ссылка спокойно встаёт правее первых двух.
+        // EN: "Game settings" — a third link next to theme/settings, on the same row. Vertically there's
+        // no room left (right below the row the frame's bottom decorative strip already starts —
+        // see Assets.ContentSafeHeightBD), but horizontally there's plenty of room: the row itself isn't confined to
+        // the narrow panel's width (300px) — below it the canvas is open all the way to the safe right edge
+        // (Assets.ContentSafeWidthBD), so the third link comfortably fits to the right of the first two.
         var giniBtn = LinkButton(Icons.Sliders(muted), Loc.T("gameIniSettings"), muted, true);
         giniBtn.PointerPressed += (_, _) => w.ShowGameIniSettings();
         Put(c, giniBtn, t.FrameFx ? LinksX + 280 : 829, t.FrameFx ? LinksY : 487);
@@ -136,8 +181,11 @@ public static class GamePage
         w.Bio.Register(giniBtn);
 
         // ----- панель: информация + кнопка -----
+        // EN: ----- panel: info + button -----
         // кнопка «Играть» у Black Division — присланная картинка 190×105 (используется как есть, без
         // растягивания — см. ниже), поэтому ширина панели рядом с ней тоже фиксированная, не производная.
+        // EN: the "Play" button for Black Division is a supplied image 190×105 (used as-is, without
+        // stretching — see below), so the width of the panel next to it is also fixed, not derived.
         const double BdPanelW = 300, BdPlayW = 190, BdPlayH = 105;
         var panel = new Border
         {
@@ -164,6 +212,7 @@ public static class GamePage
         Put(c, info, t.FrameFx ? RowPanelX + 18 : 501, t.FrameFx ? RowPanelY + 10 : 537);
 
         // ----- кнопка «Играть» -----
+        // EN: ----- "Play" button -----
         var play = Ui.Btn("", () => _ = w.PlayFromGameAsync(), accent: true, hoverSound: false);
         play.Width = t.FrameFx ? BdPlayW : 293; play.Height = t.FrameFx ? BdPlayH : 67; play.Padding = new Thickness(0);
         play.VerticalContentAlignment = VerticalAlignment.Center;
@@ -171,6 +220,9 @@ public static class GamePage
         // Пока запущен процесс игры (MainWindow.GameRunning) кнопка показывает «Запущено»/«Launched»
         // и становится неактивной (повторный клик недоступен) — возвращается в обычное состояние,
         // когда игра закрывается (MainWindow.GameRunningChanged).
+        // EN: While the game process is running (MainWindow.GameRunning) the button shows "Launched"/"Launched"
+        // and becomes inactive (a repeat click isn't possible) — it returns to its normal state
+        // when the game closes (MainWindow.GameRunningChanged).
         void UpdatePlayVisual()
         {
             var running = w.GameRunning;
@@ -181,6 +233,8 @@ public static class GamePage
             {
                 // своя металлическая плашка со словом «Играть»/«Play» (или «Запущено»/«Launched»,
                 // пока игра работает) вместо обычного градиента — слово уже на картинке
+                // EN: a custom metallic plate with the word "Play" (or "Launched"
+                // while the game is running) instead of a regular gradient — the word is already baked into the image
                 var res = running
                     ? (Loc.Lang == "ru" ? "launched_ru.jpg" : "launched_en.jpg")
                     : (Loc.Lang == "ru" ? "play_ru.jpg" : "play_en.jpg");
@@ -189,6 +243,8 @@ public static class GamePage
                 play.Content = null;
                 // Ui.Btn уже прописал для hover/pressed обычный градиент — подменяем его на ту же плашку,
                 // иначе при наведении слово «Играть»/«Play» на миг пропадёт и сменится плоским цветом
+                // EN: Ui.Btn already set a regular gradient for hover/pressed — we override it with the same plate,
+                // otherwise on hover the word "Play" would momentarily disappear and be replaced with a flat color
                 play.Resources["ButtonBackgroundPointerOver"] = plate;
                 play.Resources["ButtonBackgroundPressed"] = plate;
                 play.Resources["ButtonBackgroundDisabled"] = plate;
@@ -212,6 +268,7 @@ public static class GamePage
         play.DetachedFromVisualTree += (_, _) => w.GameRunningChanged -= OnGameRunningChanged;
 
         // отступ справа = отступу сверху и снизу (панель 682×101 с рамкой 1 px, кнопка 293×67 → 16 px со всех сторон)
+        // EN: the right margin = the top/bottom margin (panel 682×101 with a 1px border, button 293×67 → 16px on all sides)
         HoverGlow.Attach(play, () => AppTheme.Cur.Glow);
         Put(c, play, t.FrameFx ? RowPlayX : 855, t.FrameFx ? RowPlayY : 542);
         w.Network.Register("play", play, Loc.T("startGame"));
@@ -226,6 +283,7 @@ public static class GamePage
     }
 
     // ---------- баннер ----------
+    // EN: ---------- banner ----------
     static Control Banner(string resource, double width, double height, Action click)
     {
         var t = AppTheme.Cur;
@@ -251,6 +309,7 @@ public static class GamePage
     }
 
     // ---------- плоская кнопка «значок + текст» ----------
+    // EN: ---------- flat "icon + text" button ----------
     static Border LinkButton(Control icon, string text, IBrush fg, bool chevron)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -264,6 +323,7 @@ public static class GamePage
     }
 
     // ---------- строка «Подпись: значение» ----------
+    // EN: ---------- "Label: value" row ----------
     static Border InfoRow(string label, string value, IBrush valueBrush, bool chevron)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };

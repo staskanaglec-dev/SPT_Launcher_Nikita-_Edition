@@ -7,6 +7,7 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Страница «Инфо»: по центру картинка Discord, по клику открывается приглашение.</summary>
+/// <remarks>EN: The "Info" page: a Discord image centered, clicking it opens the invite.</remarks>
 public static class InfoPage
 {
     const string DiscordUrl = "https://discord.gg/XCpEmx5Mn";

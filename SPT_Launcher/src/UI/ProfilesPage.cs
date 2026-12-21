@@ -6,6 +6,7 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Профили выбранного сервера: вход, создание, удаление, копирование ID.</summary>
+/// <remarks>EN: Profiles of the selected server: login, creation, deletion, copying the ID.</remarks>
 public static class ProfilesPage
 {
     public static Control Build(MainWindow w)

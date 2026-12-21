@@ -7,6 +7,7 @@ using Avalonia.Media;
 namespace SptLauncher;
 
 /// <summary>Плитки выбора темы: общие для настроек и кнопки «Изменить тему».</summary>
+/// <remarks>EN: Theme selection tiles: shared between settings and the "Change theme" button.</remarks>
 public static class ThemePicker
 {
     public static Control Build(MainWindow w, Action? afterPick = null)
@@ -39,6 +40,7 @@ public static class ThemePicker
                 s.ThemeName = theme.Key; AppTheme.Set(theme.Key); s.Save();
                 afterPick?.Invoke();
                 w.ApplyTheme(); // перекрашивает окно и заново строит текущую страницу
+                // EN: recolors the window and rebuilds the current page
             };
             wrap.Children.Add(tile);
         }

@@ -15,6 +15,16 @@ namespace SptLauncher;
 /// на каждой странице и так регистрируются там для «сети», поэтому отдельная регистрация здесь не
 /// нужна и ничего в страницах/кнопках менять не пришлось.
 /// </summary>
+/// <remarks>
+/// EN:
+/// Three optional effects layered over all launcher buttons (turned on and colored in Settings → Effects):
+///  — glow wave: a soft glow sweeps across the buttons left to right;
+///  — glitch: a random button's horizontal strips momentarily "fall apart" with an offset;
+///  — lightning: a branching discharge momentarily flashes across a random button.
+/// The buttons come from the already-existing NetworkOverlay list (see its Anchors) — these same buttons
+/// are already registered there on every page for the "network" effect, so no separate registration
+/// is needed here and nothing had to change in the pages/buttons.
+/// </remarks>
 public sealed class ButtonFxOverlay : Control
 {
     readonly Func<IEnumerable<Control>> _anchors;
@@ -27,6 +37,8 @@ public sealed class ButtonFxOverlay : Control
 
     // состояние случайных вспышек (глитч/молния) — у каждой свой таймер следующего срабатывания,
     // чтобы они не совпадали по времени и не выглядели механически одинаково
+    // EN: state of random flashes (glitch/lightning) — each has its own timer for the next trigger,
+    // so they don't coincide in time and don't look mechanically identical
     double _nextGlitchAt, _glitchUntil;
     Control? _glitchTarget;
     double _nextBoltAt, _boltUntil;
@@ -48,6 +60,7 @@ public sealed class ButtonFxOverlay : Control
     public bool Paused { get { return _paused; } set { _paused = value; Sync(); } }
 
     /// <summary>Цвет всех трёх эффектов — обычно акцент темы, либо свой цвет из настроек (см. MainWindow.ApplyButtonFx).</summary>
+    /// <remarks>EN: Color of all three effects — usually the theme accent, or a custom color from settings (see MainWindow.ApplyButtonFx).</remarks>
     public void SetColor(Func<Color> color) => _color = color;
 
     bool AnyEnabled => _wave || _glitch || _lightning;
@@ -94,6 +107,7 @@ public sealed class ButtonFxOverlay : Control
         catch (Exception ex)
         {
             // эффект не должен ронять окно — выключаем его и пишем в лог, остальной интерфейс продолжает работать
+            // EN: an effect must not crash the window — we disable it and log it, the rest of the UI keeps working
             Log.Error("ButtonFxOverlay", ex);
             _wave = _glitch = _lightning = false;
             _timer.Stop();
@@ -118,6 +132,7 @@ public sealed class ButtonFxOverlay : Control
         if (rects.Count == 0) return;
 
         // ----- 1) волна подсветки слева направо -----
+        // EN: ----- 1) glow wave left to right -----
         if (_wave)
         {
             const double period = 2.8, sigma = 110;
@@ -137,6 +152,10 @@ public sealed class ButtonFxOverlay : Control
         // (координаты цели берём напрямую из неё самой через TranslatePoint, а не по индексу в list/rects —
         // list фильтруется, а rects может быть короче list, если у кого-то TranslatePoint вернул null, так
         // что одинаковый индекс в обоих списках мог указывать на РАЗНЫЕ кнопки)
+        // EN: ----- 2) glitch: horizontal "fallen apart" strips with an offset -----
+        // (the target's coordinates are taken directly from it via TranslatePoint, not by index into list/rects —
+        // list is filtered, and rects can be shorter than list if TranslatePoint returned null for someone, so
+        // the same index in both lists could point to DIFFERENT buttons)
         if (_glitch && _glitchTarget != null && now < _glitchUntil && _glitchTarget.TranslatePoint(new Point(0, 0), this) is { } gp)
         {
             var r = new Rect(gp, _glitchTarget.Bounds.Size);
@@ -151,15 +170,19 @@ public sealed class ButtonFxOverlay : Control
                 ctx.DrawRectangle(B(tint, 0.55), null, new Rect(r.X + offX, sliceY, r.Width, Math.Min(sliceH, r.Bottom - sliceY)));
             }
             // лёгкая общая вспышка рамки кнопки
+            // EN: a light overall flash of the button's border
             ctx.DrawRectangle(null, new Pen(B(color, 0.5), 1), r);
         }
 
         // ----- 3) молния: ветвистый разряд у случайной кнопки (та же причина брать координаты
         // напрямую из цели, а не по индексу в list/rects — см. комментарий у глитча выше) -----
+        // EN: ----- 3) lightning: a branching discharge on a random button (same reason to take coordinates
+        // directly from the target rather than by index into list/rects — see the glitch comment above) -----
         if (_lightning && _boltTarget != null && now < _boltUntil && _boltTarget.TranslatePoint(new Point(0, 0), this) is { } lp)
         {
             var r = new Rect(lp, _boltTarget.Bounds.Size);
             // пересеивается на каждый кадр вспышки — отсюда «дрожащий» вид разряда
+            // EN: reseeded on every frame of the flash — hence the "jittery" look of the discharge
             var rnd = new Random(_boltSeed ^ (int)(now * 1000));
             var startX = r.X + rnd.NextDouble() * r.Width;
             var top = new Point(startX, r.Top - 14);
@@ -167,6 +190,7 @@ public sealed class ButtonFxOverlay : Control
             var pts = Bolt(top, bottom, rnd, 6, Math.Max(10, r.Width * 0.22));
             DrawBolt(ctx, pts, color);
             // от середины разряда — короткое ответвление в сторону
+            // EN: a short branch sideways from the middle of the discharge
             var mid = pts[pts.Count / 2];
             var branch = new Point(mid.X + (rnd.NextDouble() - 0.5) * r.Width * 0.6, mid.Y + (rnd.NextDouble() - 0.5) * 18);
             DrawBolt(ctx, Bolt(mid, branch, rnd, 3, 10), color);
@@ -184,6 +208,7 @@ public sealed class ButtonFxOverlay : Control
             var t = (double)i / segments;
             var baseX = a.X + dx * t; var baseY = a.Y + dy * t;
             // края (t=0 и t=1) без дрожания, чтобы разряд не «отрывался» от своих концов
+            // EN: the edges (t=0 and t=1) have no jitter, so the discharge doesn't "detach" from its endpoints
             var jitter = (i == 0 || i == segments) ? 0 : (rnd.NextDouble() - 0.5) * spread;
             pts.Add(new Point(baseX + nx * jitter, baseY + ny * jitter));
         }
@@ -195,7 +220,9 @@ public sealed class ButtonFxOverlay : Control
         for (var i = 0; i < pts.Count - 1; i++)
         {
             ctx.DrawLine(new Pen(B(color, 0.25), 4), pts[i], pts[i + 1]);   // мягкое свечение вокруг
+            // EN: soft glow around it
             ctx.DrawLine(new Pen(B(Colors.White, 0.9), 1.4), pts[i], pts[i + 1]); // яркая сердцевина
+            // EN: bright core
         }
     }
 }

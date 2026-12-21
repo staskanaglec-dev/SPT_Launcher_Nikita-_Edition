@@ -7,6 +7,10 @@ namespace SptLauncher;
 /// Звуки интерфейса. Windows: WAV (PCM16) масштабируется под громкость и играется через winmm PlaySound.
 /// «Играть» (queue_ready.wav) прерывает всё; наведение (volume_check.wav) никого не прерывает.
 /// </summary>
+/// <remarks>
+/// EN: UI sounds. Windows: a WAV (PCM16) is scaled to the volume and played via winmm PlaySound.
+/// "Play" (queue_ready.wav) interrupts everything; hover (volume_check.wav) interrupts nothing.
+/// </remarks>
 public static class Sfx
 {
     [DllImport("winmm.dll", EntryPoint = "PlaySoundW", ExactSpelling = true)]
@@ -18,7 +22,9 @@ public static class Sfx
     {
         public required string Resource;
         public byte[]? Fmt;        // 16 байт блока fmt
+                                   // EN: 16 bytes of the fmt chunk
         public byte[]? Pcm;        // исходные сэмплы PCM16
+                                   // EN: raw PCM16 samples
         public bool Loaded;
         public int LastVolume = -1;
         public IntPtr Current;
@@ -36,11 +42,13 @@ public static class Sfx
     {
         var now = Environment.TickCount64;
         if (now - _lastHoverTicks < 60) return; // не дребезжим при быстром движении мыши
+        // EN: don't rapid-fire during fast mouse movement
         _lastHoverTicks = now;
         Play(Hov, AppState.I.S.SoundHoverVolume, interrupt: false);
     }
 
     /// <summary>Короткий пример при настройке громкости.</summary>
+    /// <remarks>EN: A short sample when adjusting volume.</remarks>
     public static void Preview(bool startSound)
     {
         if (startSound) PlayStart(); else Play(Hov, AppState.I.S.SoundHoverVolume, interrupt: true);
@@ -63,6 +71,7 @@ public static class Sfx
     }
 
     // ---------- подготовка буфера нужной громкости ----------
+    // EN: ---------- preparing the buffer at the needed volume ----------
     static IntPtr Buffer(Clip c, int volume)
     {
         if (!c.Loaded) Load(c);
@@ -70,6 +79,7 @@ public static class Sfx
         if (c.LastVolume == volume && c.Current != IntPtr.Zero) return c.Current;
 
         // ползунок → усиление: квадратичная кривая ближе к тому, как слышит ухо
+        // EN: slider → gain: a quadratic curve closer to how the ear actually hears
         var v = volume / 100.0;
         var gain = v * v;
 
@@ -92,9 +102,11 @@ public static class Sfx
         c.Current = mem; c.LastVolume = volume;
         c.Buffers.Add(mem);
         // старые буферы освобождаем с запасом: самый свежий и два предыдущих могут ещё играть
+        // EN: old buffers are freed with a margin: the newest and the two previous ones may still be playing
         while (c.Buffers.Count > 3)
         {
             // буфер мог ещё играть — сначала останавливаем звук, иначе winmm читал бы освобождённую память (вылет)
+            // EN: the buffer might still be playing — stop the sound first, otherwise winmm would read freed memory (a crash)
             PlaySound(IntPtr.Zero, IntPtr.Zero, 0);
             Marshal.FreeHGlobal(c.Buffers[0]); c.Buffers.RemoveAt(0);
         }
@@ -104,6 +116,7 @@ public static class Sfx
     static void Write(byte[] b, int at, string s) { for (var i = 0; i < s.Length; i++) b[at + i] = (byte)s[i]; }
 
     // ---------- чтение встроенного WAV ----------
+    // EN: ---------- reading the embedded WAV ----------
     static void Load(Clip c)
     {
         c.Loaded = true;
@@ -133,6 +146,7 @@ public static class Sfx
                 pos = body + size + (size & 1);
             }
             if (c.Fmt == null) c.Pcm = null; // не PCM16 — не играем, чтобы не было шума
+            // EN: not PCM16 — don't play it, to avoid noise
         }
         catch (Exception ex) { Log.Error("Sfx load " + c.Resource, ex); }
     }

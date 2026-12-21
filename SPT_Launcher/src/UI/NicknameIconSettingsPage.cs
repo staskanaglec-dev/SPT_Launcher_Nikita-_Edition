@@ -17,6 +17,13 @@ namespace SptLauncher;
 /// AnimateTrackedNicknames), но теперь как обычная вкладка контента (Navigate), с кнопкой "Назад"
 /// к тому месту, откуда открыли (вкладка "Моды" или страница профиля) — см. вызовы
 /// MainWindow.ShowNicknameIconSettings в ModsPage/ProfilePage.</summary>
+/// <remarks>EN: Full-fledged settings page for the NicknameIcon client mod (BepInEx/plugins/NicknameIcon.dll),
+/// replacing the NicknameIconSettingsDialog modal window — the bro found it inconvenient to work in a
+/// popup window. Reads/writes the same .cfg (BepInEx/config/com.stas.nicknameicon.cfg, see
+/// BepInExConfig) and shows the same live preview (formulas ported 1:1 from Plugin.cs:
+/// AnimateTrackedNicknames), but now as an ordinary content tab (Navigate), with a "Back" button
+/// to the place it was opened from (the "Mods" tab or the profile page) — see the calls to
+/// MainWindow.ShowNicknameIconSettings in ModsPage/ProfilePage.</remarks>
 public static class NicknameIconSettingsPage
 {
     const string Guid = "com.stas.nicknameicon";
@@ -45,11 +52,19 @@ public static class NicknameIconSettingsPage
         // генерирует десятки ботов подряд, и собственный ник игрока на экране на секунду
         // подменялся именем бота. Если тут вписать настоящий ник — мод сравнивает с ним и
         // больше никогда не перепутает с ботом.
+        // EN: v1.10.24 — Stasyan caught a bug: the Nickname getters the mod patches are global —
+        // they fire for ANY profile in the game, including bots. Before a raid starts, the game
+        // generates dozens of bots in a row, and the player's own nickname on screen would briefly
+        // get swapped for a bot's name. If the real nickname is entered here, the mod compares against it
+        // and will never again confuse it with a bot's.
         var playerNickname = Dialogs.Input("", BepInExConfig.GetString(cfg, "General", "PlayerNickname", ""));
 
         // v1.9.0 — вместо двух независимых переключателей Rainbow/Pulse: отдельно РЕЖИМ ЦВЕТА
         // (один цвет / градиент / по буквам, список цветов) и отдельно СТИЛЬ АНИМАЦИИ (который
         // крутит этот цвет или размер во времени) — как на референсном скриншоте.
+        // EN: v1.9.0 — instead of two independent Rainbow/Pulse toggles: a separate COLOR MODE
+        // (single color / gradient / per-letter, a color list) and a separate ANIMATION STYLE (which
+        // cycles that color or size over time) — as on the reference screenshot.
         var colorModeValue = BepInExConfig.GetString(cfg, "Color", "Mode", "Single");
         var colorsList = new List<Color>();
         foreach (var part in BepInExConfig.GetString(cfg, "Color", "Colors", "FFFFFF").Split(','))
@@ -57,6 +72,7 @@ public static class NicknameIconSettingsPage
             var p = part.Trim();
             if (p.Length == 0) continue;
             try { colorsList.Add(Color.Parse("#" + p.TrimStart('#'))); } catch { /* пропускаем битую запись */ }
+            /* EN: skip a corrupted entry */
         }
         if (colorsList.Count == 0) colorsList.Add(Colors.White);
         var selectedSwatch = 0;
@@ -74,6 +90,8 @@ public static class NicknameIconSettingsPage
 
         // v1.10.33 — Стасян попросил кнопку "выключить мод полностью" прямо на этой же
         // вкладке (см. Plugin.ModEnabled — гейтит все хот-пасы мода в Plugin.cs).
+        // EN: v1.10.33 — Stasyan asked for a "disable the mod entirely" button right on this same
+        // tab (see Plugin.ModEnabled — gates all the mod's hot-paths in Plugin.cs).
         var modEnabledOn = new ToggleSwitch { IsChecked = BepInExConfig.GetBool(cfg, "General", "Enabled", true), OnContent = "", OffContent = "" };
 
         var animStyleValue = BepInExConfig.GetString(cfg, "Animation", "Style", "Rainbow");
@@ -87,6 +105,8 @@ public static class NicknameIconSettingsPage
 
         // v1.10.0 — братан попросил "всё": добавляем оставшиеся эффекты из референса
         // (Glow/Shadow/Italic), рядом с уже существующей обводкой.
+        // EN: v1.10.0 — the bro asked for "everything": adding the remaining effects from the reference
+        // (Glow/Shadow/Italic), next to the outline that already existed.
         var glowOn = new ToggleSwitch { IsChecked = BepInExConfig.GetBool(cfg, "Glow", "Enabled", false), OnContent = "", OffContent = "" };
         var glowAlpha = new Slider { Minimum = 0, Maximum = 100, Value = BepInExConfig.GetFloat(cfg, "Glow", "Alpha", 0.6f) * 100, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
 
@@ -102,23 +122,37 @@ public static class NicknameIconSettingsPage
         // v1.9.0 — IconSize теперь абсолютный итоговый размер в пикселях (не относительный
         // множитель исходного значка) — диапазон расширен, чтобы "максимальный" реально
         // ощущался максимальным, а не упирался в размер нативного значка уровня.
+        // EN: v1.9.0 — IconSize is now an absolute final size in pixels (not a relative
+        // multiplier of the original icon) — the range is widened so "maximum" actually
+        // feels maximum, instead of being capped by the native level icon's size.
         var iconScale = new Slider { Minimum = 50, Maximum = 300, Value = BepInExConfig.GetFloat(cfg, "Icon", "ScaleMultiplier", 1f) * 100, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
         var iconSize = new Slider { Minimum = 10, Maximum = 120, Value = BepInExConfig.GetFloat(cfg, "Icon", "SizePixels", 48f), MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
         var iconFileName = BepInExConfig.GetString(cfg, "Icon", "FileName", "6a69cb535f87600b9a0fe43f.png");
         // v1.10.3 — "эффекты как тут" (референс: кнопки None/Pulse/Glow/Flip/Float под плиткой значков).
+        // EN: v1.10.3 — "effects like here" (reference: None/Pulse/Glow/Flip/Float buttons under the icon tile).
         var iconEffectValue = BepInExConfig.GetString(cfg, "Icon", "Effect", "None");
         // v1.10.19 — старый .cfg мог сохранить ещё значение "Glitch" (так эффект назывался
         // до переименования в Spin) — без этой подмены пилюля осталась бы без выделения и
         // эффект вообще бы не применялся, пока братан не перевыберет его руками.
+        // EN: v1.10.19 — an old .cfg could still have the value "Glitch" saved (that's what the effect was
+        // called before it was renamed to Spin) — without this substitution the pill would end up with no
+        // selection highlighted, and the effect wouldn't be applied at all until the bro reselected it by hand.
         if (iconEffectValue == "Glitch") iconEffectValue = "Spin";
         // v1.10.21 — братан попросил регулировку скорости эффектов значка (Pulse/Float/Spin/Glow),
         // отдельно от скорости анимации текста.
+        // EN: v1.10.21 — the bro asked for a speed control for icon effects (Pulse/Float/Spin/Glow),
+        // separate from the text animation speed.
         var iconEffectSpeed = new Slider { Minimum = 0.1, Maximum = 5, Value = BepInExConfig.GetFloat(cfg, "Icon", "EffectSpeed", 1f), MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Left };
         // v1.10.17 — братан попросил добавить значки ачивок и свою картинку, не только
         // seasonal-perks. IconSource переключает, из какой папки берётся iconFileName
         // (Seasonal/Achievement — цветные папки игры, не нужно ничего докачивать) либо
         // используется своя картинка (Custom, путь — iconCustomPath, копия лежит рядом с
         // .cfg, НЕ показываем этот путь в меню — только превью и имя файла).
+        // EN: v1.10.17 — the bro asked to add achievement icons and a custom image, not just
+        // seasonal-perks. IconSource switches which folder iconFileName is taken from
+        // (Seasonal/Achievement — the game's own colored folders, nothing extra to download) or
+        // a custom image is used instead (Custom, path — iconCustomPath, a copy lives next to
+        // the .cfg; we do NOT show this path in the menu — only the preview and the file name).
         var iconSourceValue = BepInExConfig.GetString(cfg, "Icon", "Source", "Seasonal");
         var iconCustomPath = BepInExConfig.GetString(cfg, "Icon", "CustomPath", "");
         bool IsTintableSource() => iconSourceValue == "Seasonal";
@@ -126,6 +160,9 @@ public static class NicknameIconSettingsPage
         // Полноценный выбор цвета (спектр + хекс + RGB), а не просто текстовое поле hex —
         // братан прислал скриншот ровно такого пикера; это он и есть (Avalonia.Controls.ColorPicker,
         // встроенный прямо в страницу, без всплывающего флайаута).
+        // EN: A full-fledged color picker (spectrum + hex + RGB), not just a plain hex text field —
+        // the bro sent a screenshot of exactly this kind of picker; this is it (Avalonia.Controls.ColorPicker,
+        // embedded directly in the page, no popup flyout).
         var startColorHex = BepInExConfig.GetString(cfg, "Icon", "Color", "FFFFFF");
         Color startColor;
         try { startColor = Color.Parse("#" + startColorHex.TrimStart('#')); } catch { startColor = Colors.White; }
@@ -141,6 +178,7 @@ public static class NicknameIconSettingsPage
         };
 
         // ---------- живое превью: те же формулы, что в Plugin.AnimateTrackedNicknames/SetupOutline ----------
+        // EN: ---------- live preview: the same formulas as in Plugin.AnimateTrackedNicknames/SetupOutline ----------
         var previewName = AppState.I.Active?.Nickname;
         if (string.IsNullOrWhiteSpace(previewName)) previewName = "Tutor";
 
@@ -152,6 +190,13 @@ public static class NicknameIconSettingsPage
         // Меняю превью на тот же приём: один Border с радиальным градиентом, без резких
         // ступенек/разрывов, как у ореола значка (iconGlowOuter) — и выглядит мягко, и
         // соответствует реальному поведению мода 1:1.
+        // EN: v1.10.33 — Stasyan: "the glow effect works terribly, and not just in the preview". The old
+        // preview drew "glow" as 4 diagonal copies of the text (a blur hack) — a rough
+        // approximation, unlike what the mod actually does now (see CreateTextGlowChild
+        // in Plugin.cs — one soft layer of a procedural radial gradient behind the text).
+        // Changing the preview to the same trick: a single Border with a radial gradient, with no sharp
+        // steps/breaks, like the icon's halo (iconGlowOuter) — it both looks soft, and
+        // matches the mod's real behavior 1:1.
         var textGlow = new Border
         {
             CornerRadius = new CornerRadius(999),
@@ -175,10 +220,18 @@ public static class NicknameIconSettingsPage
         // цвет за раз, остальные стоят на месте). Заменяю один TextBlock на СТРОКУ отдельных
         // TextBlock-ов, по одному на букву — тогда можно красить и сдвигать (RenderTransform)
         // каждую букву отдельно, один в один как в моде.
+        // EN: v1.10.33 — Stasyan: "the sample window shows it incorrectly... in glitch mode it just
+        // flickers through different colors". That's exactly what was happening: previously the whole nickname
+        // was drawn with ONE TextBlock with ONE Foreground for the entire line — hence "flickering as a whole"
+        // instead of what actually happens in-game (see Plugin.BuildColoredNickname: EXACTLY ONE letter jitters/changes
+        // color at a time, the rest stay put). Replacing the single TextBlock with a ROW of separate
+        // TextBlocks, one per letter — that way each letter can be colored and shifted (RenderTransform)
+        // individually, 1:1 like in the mod.
         var mainLettersPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
         var mainLetterBlocks = new System.Collections.Generic.List<TextBlock>();
         var mainLetterOffsets = new System.Collections.Generic.List<TranslateTransform>();
         var mainItalic = false; // далее читается в Tick() перед первым использованием
+        // EN: read later in Tick() before its first use
 
         void EnsureMainLetterCount(int n)
         {
@@ -205,9 +258,14 @@ public static class NicknameIconSettingsPage
         // Та же картинка, что реально грузит мод (seasonal-perks), тонированная через
         // OpacityMask — PNG монохромный на прозрачном фоне, так что заливка цветом поверх
         // его альфы даёт ровно тот же "тонированный значок", что и в игре.
+        // EN: The same image the mod actually loads (seasonal-perks), tinted via
+        // OpacityMask — the PNG is monochrome on a transparent background, so filling it with a color
+        // over its alpha gives exactly the same "tinted icon" as in-game.
         var seasonalDir = Path.Combine(gameDir, "SPT_Runtime", "SPT_Data", "images", "seasonal-perks");
         // v1.10.17 — братан попросил добавить картинки ачивок: эта папка цветная (не
         // монохромная) — такие значки показываем КАК ЕСТЬ, без тонировки цветом ника.
+        // EN: v1.10.17 — the bro asked to add achievement images: this folder is colored (not
+        // monochrome) — such icons are shown AS-IS, without tinting them with the nickname's color.
         var achievementDir = Path.Combine(gameDir, "SPT_Runtime", "SPT_Data", "images", "achievement");
 
         Bitmap? LoadIconBitmap(string dir, string fileName)
@@ -224,6 +282,10 @@ public static class NicknameIconSettingsPage
         // (seasonal-perks + achievement) — братан попросил ограничить этим размером свою
         // загружаемую картинку. Считаем один раз лениво (там больше сотни файлов ачивок,
         // незачем сканировать диск на каждый клик).
+        // EN: The largest size (side in pixels) among the icons already present in the game
+        // (seasonal-perks + achievement) — the bro asked to cap his custom loaded image at this size.
+        // Computed once, lazily (there are over a hundred achievement files there,
+        // no point scanning the disk on every click).
         int? maxIconDimCache = null;
         int GetMaxIconDim()
         {
@@ -240,6 +302,7 @@ public static class NicknameIconSettingsPage
                         max = Math.Max(max, Math.Max(bmp.PixelSize.Width, bmp.PixelSize.Height));
                     }
                     catch { /* пропускаем битой/нечитаемый файл */ }
+                    /* EN: skip a corrupted/unreadable file */
                 }
             }
             maxIconDimCache = max > 0 ? max : 512;
@@ -252,6 +315,10 @@ public static class NicknameIconSettingsPage
         // Tick() из лямбды tile.PointerPressed — компилятору нужно видеть startedAt
         // определённо присвоенным ДО места объявления любой функции/лямбды, которая его
         // захватывает, иначе CS0165 "использование неприсвоенной переменной".
+        // EN: Declared here (rather than right before Tick()), because SelectIcon() below already calls
+        // Tick() from the tile.PointerPressed lambda — the compiler needs to see startedAt
+        // definitely assigned BEFORE the declaration point of any function/lambda that
+        // captures it, otherwise CS0165 "use of unassigned local variable".
         var startedAt = DateTime.UtcNow;
 
         var iconPreview = new Border
@@ -267,6 +334,12 @@ public static class NicknameIconSettingsPage
         // позади неё (сначала в Panel добавляются они, потом сама иконка — Panel рисует детей по
         // порядку, последний поверх). Тот же приём, что и в моде (несколько неподвижных слоёв
         // разного размера/прозрачности вместо анимации).
+        // EN: v1.10.14 — CS0234 (Avalonia.Media.Effects doesn't exist in this version of Avalonia —
+        // confirmed by the bro's build). DropShadowEffect isn't available here at all, so
+        // the Glow halo is made by hand: two round semi-transparent Borders BIGGER than the icon itself,
+        // behind it (they're added to the Panel first, then the icon itself — a Panel draws its children in
+        // order, with the last one on top). The same trick as in the mod (several static layers
+        // of different size/opacity instead of animation).
         var iconGlowOuter = new Border
         {
             CornerRadius = new CornerRadius(999),
@@ -294,6 +367,11 @@ public static class NicknameIconSettingsPage
         // и возможности выбрать другую. Теперь — плитка превью всех PNG из выбранной папки
         // (Seasonal/Achievement), кликабельная, с подсветкой выбранной; плюс отдельный режим
         // Custom — своя картинка вместо плитки.
+        // EN: Choosing WHICH specific image to use — the bro was asking "where's the icon picker?":
+        // previously the file name was read from the config, but nowhere in the launcher could you see the
+        // actual images or pick a different one. Now — a preview tile grid of all PNGs from the selected
+        // folder (Seasonal/Achievement), clickable, with the selected one highlighted; plus a separate
+        // Custom mode — a custom image instead of the tile grid.
         var galleryTiles = new System.Collections.Generic.Dictionary<string, Border>();
         var iconGallery = new WrapPanel { Orientation = Orientation.Horizontal };
 
@@ -313,6 +391,8 @@ public static class NicknameIconSettingsPage
             {
                 // Seasonal — монохромная картинка: кладём её в OpacityMask, а сам цвет
                 // (Background) красится каждый кадр в Tick() под цвет ника.
+                // EN: Seasonal — a monochrome image: put it into OpacityMask, and the actual color
+                // (Background) is painted every frame in Tick() to match the nickname's color.
                 iconPreview.OpacityMask = bmp != null ? new ImageBrush(bmp) { Stretch = Stretch.Uniform } : null;
                 iconPreview.Background = null;
             }
@@ -321,6 +401,9 @@ public static class NicknameIconSettingsPage
                 // Achievement — картинка цветная сама по себе: показываем её КАК ЕСТЬ
                 // через Background (не через OpacityMask+заливку, иначе без заливки
                 // цветом она вообще не видна — вот этот баг братан и поймал).
+                // EN: Achievement — the image is colored on its own: shown AS-IS
+                // via Background (not via OpacityMask+fill, otherwise without the color fill
+                // it isn't visible at all — this is the bug the bro caught).
                 iconPreview.OpacityMask = null;
                 iconPreview.Background = bmp != null ? new ImageBrush(bmp) { Stretch = Stretch.Uniform } : null;
             }
@@ -351,6 +434,9 @@ public static class NicknameIconSettingsPage
                 // Копия лежит рядом с .cfg (тем же путём, что и фон в общих настройках) —
                 // братан просил НЕ показывать адрес картинки в меню, поэтому в интерфейсе
                 // виден только превью-кружок и кнопка, без текста с путём.
+                // EN: The copy lives next to the .cfg (the same approach as the background in general settings) —
+                // the bro asked NOT to show the image's path in the menu, so the interface
+                // only shows the preview thumbnail and a button, with no path text.
                 var cfgDir = Path.GetDirectoryName(path)!;
                 var dst = Path.Combine(cfgDir, "nicknameicon_custom" + Path.GetExtension(srcPath).ToLowerInvariant());
                 if (!string.Equals(Path.GetFullPath(dst), Path.GetFullPath(srcPath), StringComparison.OrdinalIgnoreCase))
@@ -436,6 +522,7 @@ public static class NicknameIconSettingsPage
         var iconGalleryScroll = new ScrollViewer { Content = iconGallery, MaxHeight = 170 };
 
         // Начальное построение галереи — на уже выбранном источнике/файле из конфига.
+        // EN: Initial gallery build — using the source/file already selected from the config.
         RebuildIconGallery();
 
         var previewRow = new StackPanel
@@ -456,6 +543,14 @@ public static class NicknameIconSettingsPage
         // для hue/фазы пульса — ОНИ должны крутиться, это и есть превью эффекта. А мгновенный
         // пересчёт по каждому изменению ползунка/галочки (см. подписки ниже) оставляем —
         // он не мешает анимации и как раз даёт видеть эффект обводки/иконки/текста без задержки.
+        // EN: There used to be a completely static freeze here (hue=0, a fixed pulse phase) —
+        // the bro correctly pointed out that this makes the "rainbow" look like just one solid red color,
+        // with no clue that it does anything at all: the whole point of rainbow/pulse is motion —
+        // without it the effect can't be demonstrated. Bringing back a running clock (DispatcherTimer)
+        // for the hue/pulse phase — THEY need to keep cycling, that's what previewing the effect means. The instant
+        // recompute on every slider/checkbox change (see the subscriptions below) is kept —
+        // it doesn't interfere with the animation, and it's exactly what lets you see the outline/icon/text
+        // effect without delay.
         void Tick()
         {
             // Превью — упрощение: настоящий мод красит КАЖДУЮ букву отдельно (см.
@@ -464,6 +559,12 @@ public static class NicknameIconSettingsPage
             // на градиент по всему нику), для Scroll — сдвигаем точки градиента во времени.
             // Это не даёт дискретных "цвет на каждую букву", но даёт верное ощущение того,
             // что реально поменяется в игре.
+            // EN: The preview is a simplification: the real mod colors EVERY letter individually (see
+            // Plugin.BuildColoredNickname), while a TextBlock only supports a single Foreground brush
+            // for the entire text. For Gradient/PerLetter, a LinearGradientBrush is used (resembling
+            // a gradient across the whole nickname); for Scroll, the gradient stops are shifted over time.
+            // This doesn't give a discrete "color per letter", but it gives a true sense of
+            // what will actually change in-game.
             var t = (float)(DateTime.UtcNow - startedAt).TotalSeconds * (reverseAnim.IsChecked == true ? -1f : 1f);
             var speed = (float)animSpeed.Value;
             var animate = animateOn.IsChecked == true;
@@ -483,6 +584,9 @@ public static class NicknameIconSettingsPage
             // v1.10.33 — по-буквенный рендер, 1-в-1 порт Plugin.BuildColoredNickname: раньше
             // тут считался ОДИН цвет/кисть на весь ник (отсюда жалоба "глитч просто моргает
             // разными цветами" — в игре дёргается РОВНО ОДНА буква за раз, остальные стоят).
+            // EN: v1.10.33 — per-letter rendering, a 1:1 port of Plugin.BuildColoredNickname: previously
+            // a SINGLE color/brush was computed for the whole nickname here (hence the complaint "glitch just
+            // flickers through different colors" — in-game, EXACTLY ONE letter jitters at a time, the rest stay put).
             var n = text.Length;
             EnsureMainLetterCount(n);
             var scrollShift = animStyleValue == "Scroll" && animate ? t * speed * 0.5f : 0f;
@@ -526,6 +630,9 @@ public static class NicknameIconSettingsPage
                     // РОВНО одна буква за раз: активная выбирается по кругу от времени (dwellSec —
                     // сколько "глючит" одна буква), а её собственный хаотичный хэш берётся из
                     // СЫРОГО времени (не завязан на скорость/реверс) — то же самое, что в моде.
+                    // EN: EXACTLY one letter at a time: the active one is chosen cyclically based on time (dwellSec —
+                    // how long one letter "glitches" for), and its own chaotic hash is derived from
+                    // RAW time (not tied to speed/reverse) — the same as in the mod.
                     if (animate && n > 0)
                     {
                         const float dwellSec = 0.14f;
@@ -552,6 +659,10 @@ public static class NicknameIconSettingsPage
                 // ТАК, КАК ОН БУДЕТ В ИГРЕ ПРИ ВЫКЛЮЧЕННОМ МОДЕ — обычным белым текстом,
                 // без какой-либо раскраски/анимации (эффекты ниже — обводка/свечение/тень/
                 // значок — тоже гасятся отдельно, см. modEnabledPreview).
+                // EN: v1.10.33 — the mod's master switch: if it's off, the preview shows the nickname
+                // AS IT WILL APPEAR IN-GAME WITH THE MOD DISABLED — plain white text,
+                // with no coloring/animation at all (the effects below — outline/glow/shadow/
+                // icon — are also muted separately, see modEnabledPreview).
                 if (!modEnabledPreview)
                 {
                     final = Colors.White;
@@ -572,6 +683,10 @@ public static class NicknameIconSettingsPage
             // в моде обводка/тень/ореол тоже красятся одним цветом на весь TMP, без по-буквенной
             // раскраски, так что это не упрощение, а точное соответствие) — используем среднюю
             // фазу (как раньше) для синхронного сдвига этих вспомогательных слоёв.
+            // EN: The Bounce effect for the outline/shadow/halo (they remain a single unified layer, not per letter —
+            // in the mod the outline/shadow/halo are also colored with a single color across the whole TMP, with no
+            // per-letter coloring, so this is not a simplification but an exact match) — using the average
+            // phase (as before) to shift these auxiliary layers in sync.
             var bounceOffsetPx = 0.0;
             if (animStyleValue == "Bounce" && animate)
             {
@@ -586,6 +701,8 @@ public static class NicknameIconSettingsPage
                 var glowOpacity = (float)glowAlpha.Value / 100f;
                 // v1.10.33 — тот же цвет, что мод берёт для свечения текста (iconSyncRgb —
                 // цвет первой буквы как представитель всего ника).
+                // EN: v1.10.33 — the same color the mod uses for the text glow (iconSyncRgb —
+                // the first letter's color representing the whole nickname).
                 var gColor = repColor;
                 var clearG = Color.FromArgb(0, gColor.R, gColor.G, gColor.B);
                 Color AtG(double a) => Color.FromArgb((byte)(255 * a), gColor.R, gColor.G, gColor.B);
@@ -618,6 +735,7 @@ public static class NicknameIconSettingsPage
             shadowBlock.FontStyle = mainItalic ? FontStyle.Italic : FontStyle.Normal;
             shadowBlock.Opacity = showShadow ? (float)shadowAlpha.Value / 100f : 0;
             // em -> px, примерно (em в TMP ~ размер шрифта); для превью этого достаточно.
+            // EN: em -> px, approximately (em in TMP ~ font size); good enough for the preview.
             Canvas.SetLeft(shadowBlock, (float)shadowOffsetX.Value * fontSize * 0.5);
             Canvas.SetTop(shadowBlock, (float)shadowOffsetY.Value * fontSize * -0.5 - bounceOffsetPx);
 
@@ -639,6 +757,8 @@ public static class NicknameIconSettingsPage
 
             // IconEffectKinds: та же логика, что в Plugin.AnimateTrackedNicknames —
             // либо цвет синхронизирован с радугой/пульсом ника, либо фиксированный из пикера.
+            // EN: IconEffectKinds: same logic as in Plugin.AnimateTrackedNicknames —
+            // either the color is synced to the nickname's rainbow/pulse, or it's fixed from the picker.
             if (hasIconBitmap)
             {
                 var showIcon = iconOn.IsChecked == true && modEnabledPreview;
@@ -651,6 +771,10 @@ public static class NicknameIconSettingsPage
                     // как seasonal-perks) — заливать их сплошным цветом ника нельзя, иначе
                     // превратятся в цветное пятно. Для них Background уже выставлен (картинкой)
                     // в RebuildIconGallery и тут не трогается.
+                    // EN: v1.10.17 — achievement icons/a custom image are colored on their own (not monochrome,
+                    // unlike seasonal-perks) — filling them with the nickname's solid color isn't possible, or
+                    // they'd turn into a colored blob. For them, Background is already set (to the image)
+                    // in RebuildIconGallery and isn't touched here.
                     if (IsTintableSource())
                     {
                         iconPreview.Background = new SolidColorBrush(iColor);
@@ -658,6 +782,8 @@ public static class NicknameIconSettingsPage
                     var baseSize = (float)iconSize.Value * (float)(iconScale.Value / 100.0);
                     // v1.10.21 — скорость эффектов значка (Pulse/Float/Spin/Glow) регулируется
                     // ОТДЕЛЬНО от скорости анимации текста (animSpeed/"speed" выше).
+                    // EN: v1.10.21 — the speed of icon effects (Pulse/Float/Spin/Glow) is controlled
+                    // SEPARATELY from the text animation speed (animSpeed/"speed" above).
                     var effectT = t * (float)iconEffectSpeed.Value;
 
                     if (iconEffectValue == "Pulse")
@@ -679,6 +805,17 @@ public static class NicknameIconSettingsPage
                     // не используем) с мягким градиентом НА НЕСКОЛЬКИХ точках (а не просто
                     // "центр → прозрачно", что тоже на глаз читается ступенькой), чтобы спад был
                     // плавным по всей толщине ореола, без единого разрыва.
+                    // EN: v1.10.14 — DropShadowEffect doesn't exist in this version of Avalonia (CS0234 —
+                    // caught by the bro's compiler). Instead — a round semi-transparent
+                    // Border bigger than the icon itself, behind it (see iconPreviewHost above).
+                    //
+                    // v1.10.17 — the bro noticed "you can see highlight steps": this was because of TWO
+                    // independent circles (outer+inner) with different radii — right where the
+                    // inner circle ends, the sum of their alphas creates a sharp break (the eye reads this as a
+                    // ring/step). Fixing it — keeping just ONE layer (iconGlowOuter; inner is no longer
+                    // used) with a soft gradient across SEVERAL stops (not just
+                    // "center → transparent", which also reads as a step to the eye), so the falloff is
+                    // smooth across the whole thickness of the halo, with no single break.
                     var showIconGlow = iconEffectValue == "Glow";
                     iconGlowOuter.IsVisible = showIconGlow;
                     iconGlowInner.IsVisible = false;
@@ -686,6 +823,8 @@ public static class NicknameIconSettingsPage
                     {
                         // Пульсирует именно ОРЕОЛ (альфа), а не сама фигурка — baseSize/iconPreview
                         // тут не трогаем, только прозрачность градиента.
+                        // EN: It's the HALO (alpha) that pulses, not the shape itself — baseSize/iconPreview
+                        // aren't touched here, only the gradient's opacity.
                         var glowPulse = (MathF.Sin(effectT * 2.5f) + 1f) / 2f; // 0..1
                         var clear = Color.FromArgb(0, iColor.R, iColor.G, iColor.B);
                         var pulseMix = 0.5 + 0.5 * glowPulse;
@@ -717,6 +856,15 @@ public static class NicknameIconSettingsPage
                     // проходит через 0), затем "разворачивается" зеркально — глазами это
                     // читается как поворот значка вокруг себя, а не как плоский диск.
                     // v1.10.31 — откат клэмпа (v1.10.30), испортил вид — обратно на чистый косинус.
+                    // EN: v1.10.19 — the bro explained it more precisely: "it spins in place, not like a wheel,
+                    // but like a person turning in place" — i.e. around the VERTICAL (Y) axis,
+                    // not a flat rotation around Z (RotateTransform), which looked like a top/
+                    // a coin spinning flat on a table — that's not it. There's no real 3D for a flat
+                    // image, so rotation around the vertical axis is faked with the classic trick:
+                    // the X scale follows the cosine of the angle — the icon "narrows" into profile (scaleX
+                    // passes through 0), then "unfolds" mirrored — to the eye this
+                    // reads as the icon turning in place, not as a flat disk.
+                    // EN: v1.10.31 — reverted the clamp (from v1.10.30), it ruined the look — back to a pure cosine.
                     double scaleX;
                     if (iconEffectValue == "Spin")
                     {
@@ -747,10 +895,14 @@ public static class NicknameIconSettingsPage
         // Текст суффикса и сам пикер цвета меняются не через слайдер/тумблер (у них нет общего
         // хелпера ниже), поэтому перерисовываем превью по ним отдельно (хотя таймер и так
         // подхватит изменение в пределах ~33мс — это просто чуть более отзывчиво).
+        // EN: The suffix text and the color picker itself don't change through a slider/toggle (they have no
+        // shared helper below), so the preview is redrawn for them separately (although the timer would
+        // pick up the change within ~33ms anyway — this is just a bit more responsive).
         suffix.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) Tick(); };
         iconColorView.PropertyChanged += (_, e) => { if (e.Property == ColorView.ColorProperty) Tick(); };
 
         // ---------- "пилюли"-переключатели в один клик (режим цвета / стиль анимации) ----------
+        // EN: ---------- one-click "pill" switchers (color mode / animation style) ----------
         Control PillRow((string label, string value)[] options, Func<string> get, Action<string> set)
         {
             var panel = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -780,6 +932,7 @@ public static class NicknameIconSettingsPage
         }
 
         // ---------- список цветов (свотчи) + добавление/удаление, для Gradient/PerLetter ----------
+        // EN: ---------- color list (swatches) + add/remove, for Gradient/PerLetter ----------
         var swatchPanel = new WrapPanel { Orientation = Orientation.Horizontal };
         void RefreshSwatches()
         {
@@ -981,6 +1134,11 @@ public static class NicknameIconSettingsPage
                 // раза и не путает с ботами (см. автозащиту в Profile_Nickname_Patch, v1.10.28).
                 // Само поле/конфиг оставляю жить "по тихому" (на случай старого .cfg, где уже
                 // что-то вписано) — просто больше не показываю его на странице.
+                // EN: v1.10.33 — Stasyan asked to remove this field from the UI (unclear what it was
+                // for): without it, the mod now automatically "remembers" your nickname from the first
+                // time and doesn't confuse it with bots (see the auto-protection in Profile_Nickname_Patch, v1.10.28).
+                // The field/config itself is left alive "quietly" (in case of an old .cfg where
+                // something is already set) — it's just no longer shown on the page.
                 Section(Loc.T("niColor"),
                     colorModeRow,
                     swatchPanel,
@@ -1025,6 +1183,10 @@ public static class NicknameIconSettingsPage
         // лежало ВНУТРИ того же ScrollViewer, что и все настройки, и пропадало из виду, как
         // только скроллишь вниз. Теперь это отдельная строка Grid (Auto), закреплённая над
         // ScrollViewer (* строка) — превью всегда видно, что бы ни происходило со скроллом.
+        // EN: The bro complained that the sample window "slides up" while scrolling — the preview used to
+        // sit INSIDE the same ScrollViewer as all the settings, and would disappear from view as
+        // soon as you scrolled down. Now it's a separate Grid row (Auto), pinned above the
+        // ScrollViewer (the * row) — the preview is always visible, no matter what the scroll does.
         var grid = new Grid { RowDefinitions = new RowDefinitions("Auto,Auto,*") };
         var titleRow = Ui.Title(Loc.T("niTitle"), Ui.Btn(Loc.T("back"), back), Ui.Btn(Loc.T("save"), Save, accent: true));
         Grid.SetRow(titleRow, 0);
@@ -1041,8 +1203,11 @@ public static class NicknameIconSettingsPage
     }
 
     /// <summary>Тот же алгоритм, что UnityEngine.Color.HSVToRGB (s=0 даёт белый, не зависящий от hue).</summary>
+    /// <remarks>EN: The same algorithm as UnityEngine.Color.HSVToRGB (s=0 gives white, regardless of hue).</remarks>
     /// <summary>Тот же детерминированный хэш 0..1, что и Plugin.Hash01 в моде — нужен для
     /// приближённого превью Sparkle/Glitch (стабильное "случайное" мерцание без своего RNG-состояния).</summary>
+    /// <remarks>EN: The same deterministic 0..1 hash as Plugin.Hash01 in the mod — needed for
+    /// the approximate Sparkle/Glitch preview (stable "random" flicker without its own RNG state).</remarks>
     static float Hash01(int seed)
     {
         unchecked
@@ -1082,6 +1247,8 @@ public static class NicknameIconSettingsPage
 
     /// <summary>v1.10.33 — 1-в-1 порт Plugin.SampleColor: базовый цвет буквы по индексу для
     /// режимов "Один цвет"/"Градиент"/"По буквам", с учётом прокрутки (Scroll).</summary>
+    /// <remarks>EN: v1.10.33 — a 1:1 port of Plugin.SampleColor: a letter's base color by index for
+    /// the "Single color"/"Gradient"/"Per letter" modes, accounting for scrolling (Scroll).</remarks>
     static Color SampleColorLocal(string mode, System.Collections.Generic.List<Color> colors, int i, int n, float scrollShift)
     {
         if (mode == "PerLetter")

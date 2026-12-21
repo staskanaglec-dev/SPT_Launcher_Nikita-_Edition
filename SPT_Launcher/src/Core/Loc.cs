@@ -1,6 +1,7 @@
 namespace SptLauncher;
 
 /// <summary>Минимальная локализация: ru / en.</summary>
+/// <remarks>EN: Minimal localization: ru / en.</remarks>
 public static class Loc
 {
     public static string Lang = "ru";
@@ -16,6 +17,7 @@ public static class Loc
     static readonly Dictionary<string, (string ru, string en)> D = new()
     {
         // навигация
+        // EN: navigation
         ["setTool"] = ("Внешняя программа", "External program"),
         ["toolPath"] = ("Путь к .exe (если пусто — ищем phoenix-drx.exe рядом с лаунчером)", "Path to .exe (empty = look for phoenix-drx.exe next to the launcher)"),
         ["toolArgs"] = ("Аргументы командной строки (необязательно)", "Command-line arguments (optional)"),
@@ -109,6 +111,8 @@ public static class Loc
         ["modsNameConflict"] = ("Мод с таким именем уже есть в целевой папке", "A mod with that name already exists in the target folder"),
         // настройки мода NicknameIcon (см. NicknameIconSettingsDialog) — читает/пишет
         // BepInEx/config/com.stas.nicknameicon.cfg, который генерирует сам мод.
+        // EN: NicknameIcon mod settings (see NicknameIconSettingsDialog) — reads/writes
+        // BepInEx/config/com.stas.nicknameicon.cfg, which the mod itself generates.
         ["niTitle"] = ("Настройки NicknameIcon", "NicknameIcon settings"),
         ["niCfgMissing"] = ("Файл конфига не найден:\n{0}\n\nЗапустите игру хотя бы раз с установленным модом — конфиг создастся автоматически.",
             "Config file not found:\n{0}\n\nRun the game at least once with the mod installed — the config is created automatically."),
@@ -231,6 +235,7 @@ public static class Loc
         ["navSettings"] = ("Настройки", "Settings"),
         ["navInfo"] = ("Инфо", "Info"),
         // серверы
+        // EN: servers
         ["serverAdd"] = ("Добавить сервер", "Add server"),
         ["serverAddTitle"] = ("Новый сервер", "New server"),
         ["serverEditTitle"] = ("Изменить сервер", "Edit server"),
@@ -253,6 +258,7 @@ public static class Loc
         ["close"] = ("Закрыть", "Close"),
         ["retry"] = ("Повторить", "Retry"),
         // подключение
+        // EN: connection
         ["connecting"] = ("Подключение к серверу…", "Connecting to server…"),
         ["stepPing"] = ("Проверка связи…", "Pinging server…"),
         ["stepStart"] = ("Запускаю локальный сервер SPT…", "Starting local SPT server…"),
@@ -268,6 +274,7 @@ public static class Loc
         ["autoConnectFail"] = ("Автоподключение не удалось: {0}", "Auto-connect failed: {0}"),
         ["autoProfileMissing"] = ("Сохранённый профиль не найден на сервере.", "The saved profile was not found on the server."),
         // профили
+        // EN: profiles
         ["profilesTitle"] = ("Профили сервера «{0}»", "Profiles on \"{0}\""),
         ["profilesEmpty"] = ("На этом сервере ещё нет профилей.", "There are no profiles on this server yet."),
         ["profileCreate"] = ("Создать профиль", "Create profile"),
@@ -290,6 +297,7 @@ public static class Loc
         ["profileLogout"] = ("Выйти из профиля", "Log out"),
         ["disconnect"] = ("Отключиться", "Disconnect"),
         // пропуск вступительного рейда «Ознакомление» на Ground Zero
+        // EN: skipping the "Intro" tutorial raid on Ground Zero
         ["tutSkip"] = ("Пропустить «Ознакомление» (Ground Zero)", "Skip the \"Ground Zero intro\" tutorial"),
         ["tutSkipHint"] = ("При создании персонажа сервер сам выдаёт вступительный квест — выйти живым из рейда на Ground Zero; пока он не закрыт, другие карты недоступны для выбора. Эта кнопка отмечает его выполненным напрямую в файле профиля (как будто рейд уже пройден) и выдаёт его награды — трейдеров, которых он открывает. Нужно, чтобы сервер был остановлен.", "When a character is created, the server auto-assigns an intro quest — survive a raid on Ground Zero; until it's closed, other maps aren't selectable. This button marks it completed directly in the profile file (as if the raid were already done) and grants its rewards — the traders it unlocks. The server must be stopped."),
         ["tutSkipServerRunning"] = ("Сначала останови сервер — иначе правка профиля может потеряться.", "Stop the server first — otherwise the profile edit may be lost."),
@@ -307,6 +315,7 @@ public static class Loc
         ["serverStopNotRunning"] = ("Сервер и так не запущен.", "The server isn't running anyway."),
         ["refresh"] = ("Обновить", "Refresh"),
         // профиль
+        // EN: profile
         ["statsOverall"] = ("Общая", "Overall"),
         ["statsPmc"] = ("PMC", "PMC"),
         ["statsScav"] = ("Дикий", "Scav"),
@@ -335,12 +344,14 @@ public static class Loc
         ["wipeConfirm"] = ("Вайпнуть", "Wipe"),
         ["errWipe"] = ("Сервер не выполнил вайп.", "The server did not wipe the profile."),
         // игра
+        // EN: game
         ["errGameExe"] = ("Не найден {0}. Проверь папку игры в настройках.", "{0} not found. Check the game folder in settings."),
         ["errNoCore"] = ("Не найден клиентский мод SPT. Ожидался файл:\n{0}\nПроверь папку игры в настройках или выбери другую сборку SPT.", "SPT client mod not found. Expected file:\n{0}\nCheck the game folder in settings or pick another SPT build."),
         ["errVersion"] = ("Версии могут не совпадать: сервер {0}, клиентский мод {1}.", "Versions may not match: server {0}, client mod {1}."),
         ["errStartGame"] = ("Не удалось запустить игру: {0}", "Could not start the game: {0}"),
         ["errTitle"] = ("Что-то пошло не так", "Something went wrong"),
         // настройки
+        // EN: settings
         ["setGame"] = ("Игра", "Game"),
         ["setInterface"] = ("Интерфейс", "Interface"),
         ["setWindow"] = ("Окно", "Window"),
@@ -372,6 +383,7 @@ public static class Loc
         ["trLogsOk"] = ("Логи скопированы в буфер ({0} шт.)", "Logs copied to clipboard ({0})"),
         ["trLogsNone"] = ("Логи не найдены", "No logs found"),
         // инфо
+        // EN: info
         ["infoForge"] = ("Тысячи модов для SPT", "Thousands of SPT mods"),
         ["infoWiki"] = ("Вики SPT", "SPT wiki"),
         ["infoGithub"] = ("Исходники и баг-репорты", "Source and bug reports"),
@@ -379,12 +391,17 @@ public static class Loc
         ["infoEftWiki"] = ("Вики Escape From Tarkov", "Escape From Tarkov wiki"),
         ["infoChangelog"] = ("Список изменений EFT", "EFT changelog"),
         // моды / трей
+        // EN: mods / tray
         ["modsTitle"] = ("Страницы модов", "Mod pages"),
         ["modsSubtitle"] = ("Ссылки, которые опубликовали моды на сервере", "Links published by server mods"),
         // было дублирование ключа "modsEmpty" (ещё раз объявлен выше, для списка модов) —
         // Dictionary с повторным ключом падает с ArgumentException при первом обращении
         // к Loc, т.е. ронял весь лаунчер. Этот конкретный текст ("сервер не публикует
         // страниц модов") нигде не использовался, просто убрали дубликат.
+        // EN: there used to be a duplicate "modsEmpty" key (declared again above, for the mod list) —
+        // a Dictionary with a repeated key throws an ArgumentException on the first access
+        // to Loc, i.e. it crashed the whole launcher. This specific text ("the server doesn't publish
+        // any mod pages") wasn't used anywhere, so the duplicate was just removed.
         ["modsNotConnected"] = ("Сначала подключитесь к серверу.", "Connect to a server first."),
         ["trayShow"] = ("Открыть", "Show"),
         ["trayExit"] = ("Выход", "Exit"),

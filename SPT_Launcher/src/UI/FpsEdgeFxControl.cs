@@ -21,9 +21,26 @@ namespace SptLauncher;
 ///    линии единицах, поэтому все длины ниже переведены из пикселей в эти единицы.
 /// Выключается выбором «none» — тогда IsVisible=false и Render вообще не вызывается.
 /// </summary>
+/// <remarks>
+/// EN:
+/// An optional visual effect on the edge of the FPS counter's backing panel (see FpsOverlayWindow,
+/// Settings → FPS Counter → "Edge effect"): sits as a transparent layer over the dark backing panel
+/// (IsHitTestVisible = false — doesn't interfere with dragging the window by the panel underneath) and draws
+/// a border following its outline, matching the panel's rounded corners (radius same as its, see CornerRadiusPx).
+///
+/// Two modes:
+///  — pulse: a steady "breathing" — the color's alpha smoothly oscillates sinusoidally, the border thickness stays constant;
+///  — snake: one short bright segment runs along the outline — technically it's a regular dash pattern
+///    (DashStyle) with one long and one short dash, whose length equals the whole perimeter length minus
+///    the segment, with DashOffset increasing evenly every frame — exactly the same trick used to draw
+///    "marching ants" in selection editors; in Avalonia dash lengths are given in units multiples of the stroke
+///    thickness, so all lengths below are converted from pixels into those units.
+/// Turned off by selecting "none" — then IsVisible=false and Render isn't called at all.
+/// </remarks>
 public sealed class FpsEdgeFxControl : Control
 {
     const double CornerRadiusPx = 5; // должно совпадать с CornerRadius подложки (_back) в FpsOverlayWindow
+    // EN: must match the CornerRadius of the backing panel (_back) in FpsOverlayWindow
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     readonly Stopwatch _clock = Stopwatch.StartNew();
     string _mode = "none";
@@ -52,6 +69,7 @@ public sealed class FpsEdgeFxControl : Control
         catch (Exception ex)
         {
             // эффект не должен ронять окно счётчика FPS — тихо выключаем себя и пишем в лог
+            // EN: an effect must not crash the FPS counter window — we quietly disable ourselves and log it
             Log.Error("FpsEdgeFxControl", ex);
             _mode = "none";
             _timer.Stop();
@@ -78,6 +96,7 @@ public sealed class FpsEdgeFxControl : Control
         }
 
         // snake — бегущий по периметру отрезок через штрих-пунктир с одним штрихом на весь контур
+        // EN: snake — a segment running along the perimeter via a dash pattern with one stroke covering the whole outline
         const double thickness = 2.6;
         var perimeter = 2 * (rect.Width + rect.Height) - 8 * radius + 2 * Math.PI * radius;
         if (perimeter < 8) return;
@@ -86,6 +105,7 @@ public sealed class FpsEdgeFxControl : Control
         var dashOnUnits = litPx / thickness;
         var dashOffUnits = Math.Max(0.1, (perimeter - litPx) / thickness);
         var speedPxPerSec = perimeter * 0.4; // примерно один оборот по периметру за ~2.5с
+        // EN: approximately one full loop around the perimeter every ~2.5s
         var patternUnits = dashOnUnits + dashOffUnits;
         var offsetUnits = now * speedPxPerSec / thickness % patternUnits;
 

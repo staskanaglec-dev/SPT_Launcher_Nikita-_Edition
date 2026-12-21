@@ -21,6 +21,8 @@ public sealed class MainWindow : Window
     readonly Border _userBox = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 24, 0) };
     // держатель подписей вкладок — обычный отступ слева (26), а у Black Division ещё и сдвиг вниз, чтобы
     // подписи не налезали на верхнюю полосу заклёпок рамки (её нижний край — y≈60 в её координатах окна)
+    // EN: tab labels holder — a regular left margin (26), plus for Black Division a downward shift so that
+    // the labels don't overlap the frame's top rivet strip (its bottom edge is y≈60 in the frame's own window coordinates)
     readonly Border _tabsHolder = new() { Margin = new Thickness(26, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     readonly Border _sideBottom = new() { Margin = new Thickness(28, 0, 28, 22), VerticalAlignment = VerticalAlignment.Bottom };
     readonly Border _busy = new() { Background = AppTheme.Cur.Busy, IsVisible = false };
@@ -35,6 +37,12 @@ public sealed class MainWindow : Window
     // ровно как на образце пользователя. Поэтому рамка — слой уровня ВСЕГО окна (добавляется в host, а не
     // внутрь «right» после сайдбара — см. конструктор), а не декорация одной игровой страницы. Картинка
     // сделана пользователем почти точно под размер окна — используется БЕЗ масштабирования, 1:1.
+    // EN: Black Division: the supplied image is a frame covering the WHOLE WINDOW (sidebar + header + content
+    // as one piece), not just the game canvas: the image itself already has a separate opaque
+    // panel on the left (for the sidebar's "Servers/Profiles" buttons) and a transparent zone on the right (for the soldier/banners),
+    // exactly as in the user's sample. So the frame is a layer at the level of the WHOLE window (added to host, not
+    // inside "right" after the sidebar — see the constructor), not a decoration of a single game page. The image
+    // was made by the user almost exactly matching the window size — it's used WITHOUT scaling, 1:1.
     readonly Image _bdFrame = new() { IsVisible = false, IsHitTestVisible = false, Stretch = Stretch.None,
         Width = Assets.BdFrameW, Height = Assets.BdFrameH,
         Margin = new Thickness(Assets.BdFrameOffX, Assets.BdFrameOffY, 0, 0),
@@ -43,6 +51,10 @@ public sealed class MainWindow : Window
     // безопасной колонкой баннеров/кнопки); дым рисуется ПОД рамкой, виден только в прозрачных местах.
     // По вертикали начинается НИЖЕ шапки (105), а не с самого верха прозрачной зоны рамки (60) — иначе
     // верхние ~45 px зоны налезали бы на подписи вкладок «ИГРА/ИНФО/...» и перехватывали клики по ним.
+    // EN: the hover zone for smoke — where the soldier stands in the image (between the sidebar panel and the right
+    // safe column of banners/button); the smoke is drawn UNDER the frame, only visible through the transparent areas.
+    // Vertically it starts BELOW the header (105), not at the very top of the frame's transparent zone (60) — otherwise
+    // the top ~45 px of the zone would overlap the "GAME/INFO/..." tab labels and intercept clicks on them.
     readonly Border _bdSmokeHotspot = new() { IsVisible = false, Background = Brushes.Transparent, Width = 452, Height = 586, Margin = new Thickness(Assets.SidebarWidthBD, 105, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     TextBlock _busyText = Ui.Txt("", 16);
     Image? _logoImg;
@@ -55,13 +67,18 @@ public sealed class MainWindow : Window
     bool _gameRunning;
     /// <summary>true, пока запущен процесс игры (между StartGameAsync и его выходом) — читает кнопка
     /// «Играть» на главном экране, чтобы показать «Запущено»/«Launched» и стать неактивной.</summary>
+    /// <remarks>EN: true while the game process is running (between StartGameAsync and its exit) — read by the
+    /// "Play" button on the main screen to show "Launched" and become inactive.</remarks>
     public bool GameRunning => _gameRunning;
     /// <summary>Срабатывает при каждом изменении <see cref="GameRunning"/> — на него подписывается
     /// GamePage, пока она на экране, чтобы вживую обновить кнопку «Играть».</summary>
+    /// <remarks>EN: Fires on every change of <see cref="GameRunning"/> — GamePage subscribes to it
+    /// while it's on screen, to update the "Play" button live.</remarks>
     public event Action? GameRunningChanged;
     void SetGameRunning(bool v) { _gameRunning = v; GameRunningChanged?.Invoke(); }
 
     // ---------- счётчик FPS (Настройки → Счётчик FPS) ----------
+    // EN: ---------- FPS counter (Settings → FPS Counter) ----------
     FpsOverlayWindow? _fpsOverlay;
     FpsOverlayWindow? _fpsPreview;
 
@@ -70,16 +87,24 @@ public sealed class MainWindow : Window
         if (!_st.S.FpsOverlayEnabled) return;
         StopFpsOverlay();
         ToggleFpsPreview(false); // окошко-предпросмотр из настроек больше не нужно — сейчас покажется настоящее
+        // EN: the settings preview window is no longer needed — the real one is about to be shown
         FpsMonitor.Failed += OnFpsFailed;
         // окошко создаём и подписываем ДО FpsMonitor.Start — иначе при немедленном (синхронном)
         // отказе внутри Start (например, не смог извлечь/запустить сам PresentMon.exe) это
         // единственное событие Failed проскакивает мимо ещё не созданного окошка, и оно виснет на
         // "--" навсегда, никак не показывая, что что-то пошло не так.
+        // EN: the window is created and subscribed BEFORE FpsMonitor.Start — otherwise, on an immediate (synchronous)
+        // failure inside Start (e.g. couldn't extract/launch PresentMon.exe itself), that
+        // single Failed event would slip past the not-yet-created window, and it would hang at
+        // "--" forever, with no indication that something went wrong.
         _fpsOverlay = new FpsOverlayWindow();
         _fpsOverlay.PlaceFromSettings(_st.S);
         // ShowWhenReady, а не Show() — ждёт первое реальное значение FPS (или ошибку), чтобы окошко и
         // его рамка/эффект кромки не выскакивали на экран за десятки секунд до того, как игра вообще
         // успеет что-то отрисовать (см. FpsOverlayWindow.ShowWhenReady).
+        // EN: ShowWhenReady, not Show() — waits for the first real FPS value (or an error), so the window and
+        // its frame/edge effect don't pop up on screen tens of seconds before the game has even
+        // managed to render anything (see FpsOverlayWindow.ShowWhenReady).
         _fpsOverlay.ShowWhenReady();
         FpsMonitor.Start(gamePid);
     }
@@ -89,6 +114,9 @@ public sealed class MainWindow : Window
     /// <summary>Вызывается со страницы настроек при изменении размера/цвета/шрифта/подложки/эффекта
     /// кромки, чтобы применить их сразу же, если счётчик (или его предпросмотр) уже показан — а не
     /// только со следующего запуска игры.</summary>
+    /// <remarks>EN: Called from the settings page when the size/color/font/backing panel/edge effect
+    /// changes, to apply it immediately if the counter (or its preview) is already shown — not
+    /// only starting from the next game launch.</remarks>
     public void ApplyFpsOverlayStyle()
     {
         if (_fpsOverlay != null) { _fpsOverlay.ApplyStyle(_st.S); _fpsOverlay.PlaceFromSettings(_st.S); }
@@ -99,6 +127,10 @@ public sealed class MainWindow : Window
     /// демо-значением (см. FpsOverlayWindow.ShowDemo), которое можно перетащить мышью, чтобы задать
     /// ручное положение, не дожидаясь запуска игры. Если настоящий счётчик уже показан поверх игры —
     /// предпросмотр не нужен, двигать нужно именно его, об этом и говорим тостом.</summary>
+    /// <remarks>EN: Settings → FPS Counter → "Show a draggable preview window": a separate window with a
+    /// demo value (see FpsOverlayWindow.ShowDemo), which can be dragged with the mouse to set a
+    /// manual position without waiting for the game to launch. If the real counter is already shown over the game —
+    /// the preview isn't needed, it's the real one that should be moved, which is what the toast tells the user.</remarks>
     public void ToggleFpsPreview(bool show)
     {
         if (show)
@@ -119,9 +151,13 @@ public sealed class MainWindow : Window
     }
 
     // ---------- время года (Настройки → Время года) ----------
+    // EN: ---------- season (Settings → Season) ----------
     /// <summary>Перезапускает локальный сервер, чтобы он перечитал configs/weather.json с новым
     /// overrideSeason (см. SeasonService) — сервер читает этот файл только при старте, поэтому
     /// простая правка файла на лету ничего не меняет, пока процесс уже запущен.</summary>
+    /// <remarks>EN: Restarts the local server so it re-reads configs/weather.json with the new
+    /// overrideSeason (see SeasonService) — the server reads this file only on startup, so
+    /// simply editing the file on the fly changes nothing while the process is already running.</remarks>
     public async Task RestartLocalServerAsync()
     {
         if (!ServerManager.IsRunning) { Toast(Loc.T("seasonRestartNotRunning"), true); return; }
@@ -150,6 +186,8 @@ public sealed class MainWindow : Window
     public SmokeOverlay Smoke { get; } = new();
     // использует уже зарегистрированные в Network кнопки (см. NetworkOverlay.Anchors) — отдельная
     // регистрация кнопок для этого слоя не нужна, см. ButtonFxOverlay.
+    // EN: uses the buttons already registered in Network (see NetworkOverlay.Anchors) — a separate
+    // registration of buttons for this layer isn't needed, see ButtonFxOverlay.
     public ButtonFxOverlay ButtonFx { get; }
     public bool RealExit;
     public TrayService? Tray;
@@ -163,9 +201,11 @@ public sealed class MainWindow : Window
         Icon = Assets.WindowIcon();
         var s = _st.S;
         // размер как у оригинального лаунчера, менять нельзя
+        // EN: the size matches the original launcher, must not be changed
         Width = Assets.WindowWidth; Height = Assets.WindowHeight;
         CanResize = false;
         SystemDecorations = SystemDecorations.None; // без системной синей полосы, свои кнопки и перетаскивание
+        // EN: no system title bar, custom buttons and dragging
         Topmost = s.AlwaysOnTop;
         if (!double.IsNaN(s.WindowX) && !double.IsNaN(s.WindowY))
         {
@@ -180,6 +220,7 @@ public sealed class MainWindow : Window
         { var bz = (StackPanel)BuildBusy(); _busyText = (TextBlock)bz.Children[1]; _busy.Child = bz; }
 
         // ----- левая панель -----
+        // EN: ----- left panel -----
         var logo = new Image { Source = Assets.Logo, Width = 112, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var logoBox = new Border { Height = 104, Background = Brushes.Transparent, Child = logo, Cursor = new Cursor(StandardCursorType.Hand) };
         _logoImg = logo;
@@ -187,6 +228,7 @@ public sealed class MainWindow : Window
         logoBox.PointerEntered += (_, _) =>
         {
             // лёгкое свечение по контуру логотипа
+            // EN: a light glow around the logo's outline
             logo.Effect = new DropShadowEffect { Color = AppTheme.Cur.Glow, BlurRadius = 18, OffsetX = 0, OffsetY = 0, Opacity = 0.75 };
             logo.Opacity = 1;
         };
@@ -199,6 +241,7 @@ public sealed class MainWindow : Window
         _sideBorder.Width = Assets.SidebarWidth; _sideBorder.BorderThickness = new Thickness(0, 0, 1, 0); _sideBorder.Child = side;
 
         // ----- правая часть: фон + шапка + страница -----
+        // EN: ----- right side: background + header + page -----
         var header = new Grid { Height = 105, ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         _tabsHolder.Child = _tabs;
         header.Children.Add(_tabsHolder);
@@ -230,6 +273,11 @@ public sealed class MainWindow : Window
         // комментарий у _bdFrame выше), и если бы фон контента лежал внутри main (а значит — выше рамки
         // по z-order), он бы закрашивал рамку поверх себя. Сайдбар у остальных тем по-прежнему полностью
         // непрозрачен и рисуется поверх этого слоя как раньше — для них ничего визуально не меняется.
+        // EN: The content's background image (_bgLayer/_dim) and smoke — at the level of the WHOLE window, UNDER the
+        // frame+main, not inside "right" as before: for Black Division the frame now also covers the whole sidebar (see
+        // the comment on _bdFrame above), and if the content background were inside main (and thus above the frame
+        // in z-order), it would paint over the frame. The sidebar for the other themes is still fully
+        // opaque and drawn over this layer as before — nothing changes visually for them.
         host.Children.Add(_bgLayer);
         host.Children.Add(_dim);
         host.Children.Add(Smoke);
@@ -237,8 +285,11 @@ public sealed class MainWindow : Window
         host.Children.Add(main);
         host.Children.Add(_bdSmokeHotspot);
         host.Children.Add(Network);   // «сеть» связанных кнопок (только в темах с NetFx)
+        // EN: the "network" of linked buttons (only for themes with NetFx)
         host.Children.Add(Bio);       // зелёная слизь и испарения (только в теме Biohazard)
+        // EN: green slime and vapor (only for the Biohazard theme)
         host.Children.Add(ButtonFx);  // волна/глитч/молния на кнопках — включаются в Настройки → Эффекты
+        // EN: wave/glitch/lightning on buttons — enabled in Settings → Effects
         host.Children.Add(_toast);
         host.Children.Add(_busy);
         Content = host;
@@ -255,6 +306,7 @@ public sealed class MainWindow : Window
         Closing += OnClosing;
 
         // подробная хроника окна: что с ним происходило перед пропажей
+        // EN: a detailed window log: what happened to it before it disappeared
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
@@ -272,6 +324,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- тема ----------
+    // EN: ---------- theme ----------
     Control BuildBusy() => new StackPanel
     {
         HorizontalAlignment = HorizontalAlignment.Center,
@@ -286,6 +339,7 @@ public sealed class MainWindow : Window
     };
 
     /// <summary>Перекрашивает «статичные» части окна под текущую тему.</summary>
+    /// <remarks>EN: Recolors the window's "static" parts to match the current theme.</remarks>
     public void ApplyThemeColors()
     {
         var t = AppTheme.Cur;
@@ -303,11 +357,18 @@ public sealed class MainWindow : Window
         // нарисована собственная металлическая панель под «Серверы/Профили» — поэтому у сайдбара здесь
         // своя (более широкая, под присланный файл) ширина и прозрачный фон, чтобы была видна рамка под
         // ним, а не плоский цвет темы поверх неё.
+        // EN: Black Division: the frame is one shared image covering the WHOLE window (see _bdFrame), and its left part
+        // already has a drawn-in metallic panel for "Servers/Profiles" — so here the sidebar has its
+        // own (wider, matching the supplied file) width and a transparent background, so the frame underneath
+        // it is visible, rather than the theme's flat color over it.
         _sideBorder.Width = t.FrameFx ? Assets.SidebarWidthBD : Assets.SidebarWidth;
         if (t.FrameFx) _sideBorder.Background = Brushes.Transparent;
         // _bgLayer/_dim теперь на уровне всего окна (см. конструктор), а не внутри «right» — подвигаем их
         // правее на ширину текущего сайдбара вручную, чтобы картинка фона растягивалась ровно в старую
         // видимую область (как раньше), а не на всю ширину окна, включая скрытый под сайдбаром кусок.
+        // EN: _bgLayer/_dim are now at the whole-window level (see the constructor), not inside "right" — we move them
+        // right manually by the current sidebar's width, so the background image stretches exactly into the old
+        // visible area (as before), rather than across the full window width, including the piece hidden under the sidebar.
         var sbw = t.FrameFx ? Assets.SidebarWidthBD : Assets.SidebarWidth;
         _bgLayer.Margin = _dim.Margin = new Thickness(sbw, 0, 0, 0);
         // Black Division: вся область страницы (_content) шире безопасной зоны рамки — справа от
@@ -316,11 +377,20 @@ public sealed class MainWindow : Window
         // настройки — все они внутри ScrollViewer, который по умолчанию заполняет родителя целиком),
         // заезжала бы под неё. Ограничиваем саму _content, а не правим каждую страницу по отдельности —
         // GamePage рисует Canvas фиксированной ширины и её это не сжимает (у Canvas явный Width, не Auto).
+        // EN: Black Division: the whole page area (_content) is wider than the frame's safe zone — to the right of
+        // it starts the opaque decorative strip with rivets (see Assets.ContentSafeWidthBD),
+        // and any page that stretches its content across the full width (the mod list, the server list,
+        // settings — all of them are inside a ScrollViewer, which fills its parent entirely by default)
+        // would go under it. We constrain _content itself rather than fix each page separately —
+        // GamePage draws a Canvas of fixed width and that isn't shrunk by this (Canvas has an explicit Width, not Auto).
         _content.HorizontalAlignment = t.FrameFx ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         _content.MaxWidth = t.FrameFx ? Assets.ContentSafeWidthBD : double.PositiveInfinity;
         // то же самое, но снизу — под нижней полосой рамки с заклёпками (симметрично правой, см. выше):
         // страница не должна прокручиваться ниже этой границы, иначе последние строки/кнопки оказываются
         // под заклёпками (пользователь увидел это внизу «Настроек» — «такая же история», что и справа).
+        // EN: the same, but at the bottom — under the frame's bottom rivet strip (symmetric to the right one, see above):
+        // the page must not scroll past this boundary, otherwise the last rows/buttons end up
+        // under the rivets (the user saw this at the bottom of "Settings" — "the same story" as on the right).
         _content.VerticalAlignment = t.FrameFx ? VerticalAlignment.Top : VerticalAlignment.Stretch;
         _content.MaxHeight = t.FrameFx ? Assets.ContentSafeHeightBD : double.PositiveInfinity;
         // Black Division: подписи вкладок должны быть НИЖЕ верхней полосы заклёпок рамки (её нижний край —
@@ -331,6 +401,14 @@ public sealed class MainWindow : Window
         // на образце подписи вкладок прижаты почти вплотную к левому краю внутренней области рамки (а
         // не отступают от него на 26px, как у остальных тем), а иконка игрока с ником стоит СРАЗУ ПОСЛЕ
         // вкладок — в середине шапки, а не у самого правого края окна (там теперь заголовок игры).
+        // EN: Black Division: tab labels must be BELOW the frame's top rivet strip (its bottom edge is
+        // y≈60), not centered on the whole header (y≈52 — would overlap the rivets); and the player icon in the header is
+        // to the left of the frame's right rivet strip (it starts at x≈1363 from the window's left edge), not right up
+        // against the window's right edge as in the regular themes — otherwise it would be partially drawn over the frame.
+        // The coordinates were taken pixel by pixel from the sample obrazes_BD_2l.jpg (see the detailed calculation in GamePage.cs):
+        // in the sample the tab labels are pressed almost right up to the left edge of the frame's interior area (rather
+        // than offset from it by 26px as in the other themes), and the player icon with the nickname sits RIGHT AFTER
+        // the tabs — in the middle of the header, not at the window's very right edge (where the game's title now is).
         if (t.FrameFx)
         {
             _tabsHolder.VerticalAlignment = VerticalAlignment.Top; _tabsHolder.Margin = new Thickness(14, 68, 0, 0);
@@ -348,6 +426,13 @@ public sealed class MainWindow : Window
         // видимый центр — у отметки пользователя, то есть у середины зоны [47..277] = 162. Поэтому здесь не
         // зеркалим отступ (это давало центр по ВСЕЙ ширине, 138 — пользователь это как раз и забраковал),
         // а просто исключаем те 47px рамки из левого отступа, оставляя правый нулевым.
+        // EN: For Black Division the panel's center is NOT the center of its whole width (277px): the user marked with a green
+        // line on a screenshot that the geometric center of the 277-pixel strip (≈138) is noticeably left of where the
+        // buttons/logo actually need to sit, because the outer ~47px on the left are the decorative
+        // riveted frame (drawn inside the same image), not part of the "usable" panel. The actual
+        // visible center is at the user's mark, that is, at the middle of the [47..277] zone = 162. So here we don't
+        // mirror the margin (that would give the center of the WHOLE width, 138 — which the user specifically rejected),
+        // we simply exclude those 47px of the frame from the left margin, leaving the right one at zero.
         const double BdRailWidth = 47;
         _sidePad.Margin = new Thickness(t.FrameFx ? BdRailWidth : t.SidebarPadLeft, t.SidebarPadTop, 0, 0);
         _sideBottom.Margin = new Thickness(t.FrameFx ? BdRailWidth : 28, 0, t.FrameFx ? 0 : 28, 22 + t.SidebarPadBottom);
@@ -361,6 +446,9 @@ public sealed class MainWindow : Window
         // глобальный выключатель (Настройки → Эффекты → «Отключить все эффекты») гасит все эти слои
         // разом, во всех темах — личные настройки FxWave/FxGlitch/FxLightning/HoverStyle при этом не
         // трогаются и сбрасываются (см. Settings.EffectsAllOff), просто подавляются, пока флажок включён
+        // EN: the global toggle (Settings → Effects → "Disable all effects") turns off all these layers
+        // at once, in every theme — the individual FxWave/FxGlitch/FxLightning/HoverStyle settings are not
+        // touched or reset by this (see Settings.EffectsAllOff), they're simply suppressed while the flag is on
         Network.Enabled = t.NetFx && !s.EffectsAllOff;
         Bio.Enabled = t.BioFx && !s.EffectsAllOff;
         Smoke.Enabled = t.SmokeFx && !s.EffectsAllOff;
@@ -368,6 +456,8 @@ public sealed class MainWindow : Window
 
         // Black Division: готовая рамка+боец (одна картинка, без искажений) — видна на любой странице,
         // не зависит от выбранной фоновой картинки в настройках
+        // EN: Black Division: the ready-made frame+soldier (one image, undistorted) — visible on any page,
+        // independent of the background image chosen in settings
         _bdFrame.IsVisible = t.FrameFx;
         if (t.FrameFx) _bdFrame.Source = Assets.Get("frame_bd_soldier.png");
         UpdateSmokeHotspot();
@@ -384,6 +474,15 @@ public sealed class MainWindow : Window
     // нужен (там дым должен появляться при наведении на силуэт бойца). Фикс: зона наведения активна
     // (видима и кликабельна) только когда реально открыта страница «Игра» — и обновляется при каждой
     // навигации (Navigate), а не только при смене темы.
+    // EN: BUG (found from a user complaint: on the "Settings" page and others, dropdown
+    // lists/sliders/mouse wheel didn't work — sometimes in one spot on screen, sometimes another): _bdSmokeHotspot lacked
+    // IsHitTestVisible=false, and it sits at the host level — ABOVE main (and thus above any
+    // page at all: Settings, Servers, Profiles, not just "Game"), so its rectangle
+    // (452×586, see the field above) was swallowing clicks/scroll on anything under it, on ANY
+    // page, while the Black Division theme was enabled — not only on the "Game" page, where it's actually
+    // needed (there smoke should appear when hovering the soldier's silhouette). Fix: the hover zone is active
+    // (visible and clickable) only when the "Game" page is actually open — and it's refreshed on every
+    // navigation (Navigate), not only when the theme changes.
     void UpdateSmokeHotspot()
     {
         var active = AppTheme.Cur.FrameFx && _tab == "game";
@@ -392,6 +491,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Логотип в покое: на светлой теме добавляем тёмную тень, чтобы серебристый логотип не терялся на белом.</summary>
+    /// <remarks>EN: The logo at rest: on the light theme we add a dark shadow so the silvery logo doesn't get lost on white.</remarks>
     void SetLogoRest()
     {
         if (_logoImg == null) return;
@@ -401,6 +501,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Смена темы на лету: перекрасить окно, фон, меню и текущую страницу.</summary>
+    /// <remarks>EN: Changing the theme on the fly: recolor the window, background, menu and current page.</remarks>
     public void ApplyTheme()
     {
         ApplyThemeColors();
@@ -410,6 +511,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- свои кнопки окна и перетаскивание ----------
+    // EN: ---------- custom window buttons and dragging ----------
     void OnDragPressed(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) BeginMoveDrag(e);
@@ -447,7 +549,9 @@ public sealed class MainWindow : Window
     }
 
     // ---------- фон ----------
+    // EN: ---------- background ----------
     /// <summary>Применяет фон из настроек (свой файл или встроенный) и затемнение.</summary>
+    /// <remarks>EN: Applies the background from settings (a custom file or embedded one) and the dimming.</remarks>
     string? _bgKey;
     Bitmap? _bgCustom;
 
@@ -461,6 +565,7 @@ public sealed class MainWindow : Window
         var key = customKey + "||" + AppTheme.Cur.BgResource;
 
         // картинка не перечитывается и не декодируется заново, если ничего не поменялось
+        // EN: the image isn't re-read or re-decoded if nothing changed
         if (key != _bgKey)
         {
             if (customKey != "")
@@ -469,6 +574,7 @@ public sealed class MainWindow : Window
                 {
                     var b = new Bitmap(s.BackgroundPath);
                     // другой размер не принимаем: картинка не должна заходить под левую планку
+                    // EN: we don't accept a different size: the image must not extend under the left bar
                     if (b.PixelSize.Width == Assets.BgWidth && b.PixelSize.Height == Assets.BgHeight) custom = b;
                     else b.Dispose();
                 }
@@ -477,6 +583,7 @@ public sealed class MainWindow : Window
             var bmp = custom ?? Assets.Get(AppTheme.Cur.BgResource) ?? Assets.DefaultBackground;
             _bgLayer.Background = bmp == null ? Ui.Bg : new ImageBrush(bmp) { Stretch = Stretch.Fill };
             _bgCustom?.Dispose();   // освобождаем прежнюю пользовательскую картинку
+            // EN: release the previous custom image
             _bgCustom = custom;
             _bgKey = key;
         }
@@ -484,11 +591,15 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Только затемнение — дёшево, вызывается при движении ползунка.</summary>
+    /// <remarks>EN: Only the dimming — cheap, called while dragging the slider.</remarks>
     public void ApplyDim() => _dim.Opacity = Math.Clamp(_st.S.BackgroundDim, 0, 0.85);
 
     /// <summary>Настройки → Эффекты: включение волны/глитча/молнии на кнопках и их цвет.
     /// Вызывается при смене темы (ApplyThemeColors) и сразу при переключении тумблеров/цвета в настройках,
     /// чтобы не требовалось перезапускать лаунчер.</summary>
+    /// <remarks>EN: Settings → Effects: turning the wave/glitch/lightning on buttons on and their color.
+    /// Called when the theme changes (ApplyThemeColors) and immediately when toggles/color are switched in settings,
+    /// so the launcher doesn't need to be restarted.</remarks>
     public void ApplyButtonFx()
     {
         var s = _st.S;
@@ -496,6 +607,7 @@ public sealed class MainWindow : Window
         ButtonFx.GlitchEnabled = s.FxGlitch && !s.EffectsAllOff;
         ButtonFx.LightningEnabled = s.FxLightning && !s.EffectsAllOff;
         // свой цвет из настроек, если задан и разбирается как цвет; иначе — акцент текущей темы
+        // EN: a custom color from settings, if set and parses as a color; otherwise — the current theme's accent
         var custom = s.FxColor;
         ButtonFx.SetColor(() =>
         {
@@ -505,6 +617,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- навигация ----------
+    // EN: ---------- navigation ----------
     public void Navigate(Func<Control> f) { _page = f; _content.Content = f(); BuildNav(); UpdateSmokeHotspot(); }
     public void ShowServers() { _tab = "servers"; Navigate(() => ServersPage.Build(this)); }
     public void ShowProfiles() { _tab = "profiles"; Navigate(() => _st.Connected ? ProfilesPage.Build(this) : ServersPage.Build(this)); }
@@ -512,6 +625,8 @@ public sealed class MainWindow : Window
     public void ShowSettings() { _tab = "settings"; Navigate(() => SettingsPage.Build(this)); }
     /// <summary>Настройки самой игры (Graphics/Sound/PostFx/Game/Control.ini) — отдельно от настроек
     /// лаунчера, кнопка рядом с «Изменить тему»/«Настройки» на главном экране.</summary>
+    /// <remarks>EN: Settings of the game itself (Graphics/Sound/PostFx/Game/Control.ini) — separate from the launcher's
+    /// settings, a button next to "Change theme"/"Settings" on the main screen.</remarks>
     public void ShowGameIniSettings() { _tab = "gameini"; Navigate(() => GameSettingsPage.Build(this)); }
     public void ShowInfo() { _tab = "info"; Navigate(() => InfoPage.Build(this)); }
     public void ShowGame() { _tab = "game"; Navigate(() => GamePage.Build(this)); }
@@ -520,9 +635,13 @@ public sealed class MainWindow : Window
     /// <summary>Настройки клиентского мода NicknameIcon — отдельная страница (не всплывающее окно,
     /// им было неудобно пользоваться), открывается из вкладки "Моды" или со страницы профиля; back —
     /// куда вернуться (на то же место, откуда открыли), см. вызовы в ModsPage/ProfilePage.</summary>
+    /// <remarks>EN: Settings for the client mod NicknameIcon — a separate page (not a popup window,
+    /// which was awkward to use), opened from the "Mods" tab or from the profile page; back —
+    /// where to return (to the same place it was opened from), see the calls in ModsPage/ProfilePage.</remarks>
     public void ShowNicknameIconSettings(string gameDir, Action back) => Navigate(() => NicknameIconSettingsPage.Build(this, gameDir, back));
 
     /// <summary>Выбор профиля: если нет подключения — сначала подключаемся к последнему (или первому) серверу.</summary>
+    /// <remarks>EN: Profile selection: if not connected — first connect to the last (or first) server.</remarks>
     public async Task OpenProfileSelectionAsync()
     {
         if (_st.Connected) { ShowProfiles(); return; }
@@ -530,9 +649,11 @@ public sealed class MainWindow : Window
         var server = s.Servers.FirstOrDefault(x => x.Id == s.PreferredServerId) ?? s.Servers.FirstOrDefault();
         if (server == null) { ShowServers(); return; }
         await ConnectAsync(server); // при успехе сам откроет выбор профиля
+        // EN: on success it opens the profile selection itself
     }
 
     /// <summary>Кнопка «Играть» на главном экране.</summary>
+    /// <remarks>EN: The "Play" button on the main screen.</remarks>
     public async Task PlayFromGameAsync()
     {
         if (!_st.Connected || _st.Active == null)
@@ -546,6 +667,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Клик по аватару справа вверху: информация об игроке (или выбор профиля).</summary>
+    /// <remarks>EN: Clicking the avatar at the top right: player info (or profile selection).</remarks>
     void OpenPlayer()
     {
         if (_st.Connected && _st.Active != null) ShowProfile();
@@ -560,6 +682,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>«Страницы модов»: открывает адрес сервера в браузере.</summary>
+    /// <remarks>EN: "Mod pages": opens the server's address in the browser.</remarks>
     public void OpenModPages()
     {
         var s = _st.S;
@@ -573,19 +696,23 @@ public sealed class MainWindow : Window
     void BuildNav()
     {
         // левые пункты
+        // EN: left-hand items
         _sideRows.Children.Clear();
         _sideRows.Children.Add(SideRow(Loc.T("navServers"), "servers", ShowServers, true, AppTheme.Cur.IconServerBase));
         _sideRows.Children.Add(SideRow(Loc.T("navProfiles"), "profiles", () => { if (_st.Active != null) ShowProfile(); else ShowProfiles(); }, _st.Connected, AppTheme.Cur.IconProfileBase));
 
         // значок темы снизу слева (например, эмблема Black Division), если тема его задаёт
+        // EN: the theme's badge at the bottom left (e.g. the Black Division emblem), if the theme provides one
         if (!string.IsNullOrEmpty(AppTheme.Cur.SidebarBadge))
         {
             var badge = new Image { Source = Assets.Get(AppTheme.Cur.SidebarBadge), Stretch = Stretch.Uniform, MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Center };
             _sideBottom.Child = badge;
         }
         else _sideBottom.Child = null; // настройки теперь рядом с кнопкой «Играть» на главном экране
+        // EN: settings are now next to the "Play" button on the main screen
 
         // верхние вкладки
+        // EN: top tabs
         _tabs.Children.Clear();
         AddTab(0, Loc.T("navGame"), "game", ShowGame, false);
         AddTab(1, Loc.T("navInfo"), "info", ShowInfo, false);
@@ -594,6 +721,7 @@ public sealed class MainWindow : Window
         if (ToolService.IsConfigured(_st.S)) AddTab(4, ToolService.DisplayName(_st.S), "tool", () => _ = StartToolAsync(), false);
 
         // пользователь справа
+        // EN: the user on the right
         var p = _st.Active;
         var name = p == null ? (_st.Connected ? _st.Server!.Name : "SPT") : (p.HasCharacter ? p.Nickname : p.Username);
         var online = _st.Connected;
@@ -618,6 +746,7 @@ public sealed class MainWindow : Window
     Control SideRow(string text, string key, Action onClick, bool enabled, string icon)
     {
         // Black Division: вместо широкой строки с подписью — компактный квадратный значок, как на образце
+        // EN: Black Division: instead of a wide labeled row — a compact square icon, as in the sample
         if (AppTheme.Cur.CompactSidebar) return SideBadge(text, key, onClick, enabled, icon);
 
         var selected = _tab == key;
@@ -625,6 +754,7 @@ public sealed class MainWindow : Window
         g.Children.Add(new Border { Background = selected ? AppTheme.Cur.SideSelLine : Brushes.Transparent });
 
         // иконка слева от надписи: обычная, а при наведении — «горящая»
+        // EN: the icon to the left of the label: regular, and "lit up" on hover
         var pic = new Image
         {
             Source = Assets.Get(icon + "_off.jpg"), Width = 50, Height = 50, Stretch = Stretch.Uniform,
@@ -668,6 +798,9 @@ public sealed class MainWindow : Window
     /// <summary>Компактный квадратный значок сайдбара для тем с CompactSidebar (Black Division):
     /// рамка-плашка с иконкой по центру, без широкой строки и подписи, синее свечение по наведению
     /// (через общий механизм GlowAllButtons).</summary>
+    /// <remarks>EN: A compact square sidebar icon for themes with CompactSidebar (Black Division):
+    /// a plate-frame with a centered icon, no wide row or label, a blue glow on hover
+    /// (via the shared GlowAllButtons mechanism).</remarks>
     Control SideBadge(string text, string key, Action onClick, bool enabled, string icon)
     {
         var t = AppTheme.Cur;
@@ -691,12 +824,16 @@ public sealed class MainWindow : Window
         label.Margin = new Thickness(10, 0, 0, 0);
         label.Opacity = enabled ? 1 : 0.35;
         // компактный квадратный значок + короткая подпись рядом, как на образце — не голый значок без слов
+        // EN: a compact square icon + a short label next to it, as in the sample — not a bare icon without words
         var row = new Border
         {
             Height = 64, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(6, 0, 10, 0),
             // Center, а не Left: эта раскладка используется только у тем с CompactSidebar (Black Division),
             // чья панель шире обычной — значок+подпись должны стоять по центру панели, как логотип
             // «SINGLE PLAYER TARKOV» над ними, а не прижиматься к левому краю.
+            // EN: Center, not Left: this layout is only used for themes with CompactSidebar (Black Division),
+            // whose panel is wider than usual — the icon+label must sit centered on the panel, like the
+            // "SINGLE PLAYER TARKOV" logo above them, not pressed against the left edge.
             HorizontalAlignment = HorizontalAlignment.Center,
             Background = Brushes.Transparent,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { badge, label } },
@@ -723,6 +860,8 @@ public sealed class MainWindow : Window
         {
             // «гравированные» металлические подписи вкладок — серебристый градиент вместо плоского цвета,
             // надписи остаются как просили, только стилизованы под металл
+            // EN: "engraved" metallic tab labels — a silvery gradient instead of a flat color,
+            // the labels stay as requested, just styled to look metallic
             label.FontWeight = FontWeight.SemiBold;
             label.Foreground = new LinearGradientBrush
             {
@@ -735,6 +874,7 @@ public sealed class MainWindow : Window
             label.Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 2, OffsetX = 0, OffsetY = 1, Opacity = 0.6 };
         }
         // справа у подписи резервируем место под значок внешней ссылки, но только у этой вкладки
+        // EN: we reserve space on the right of the label for an external-link icon, but only for this tab
         var holder = new Border { Padding = new Thickness(8, 0, external ? 26 : 8, 0), Child = label };
         var underline = new Border
         {
@@ -753,6 +893,13 @@ public sealed class MainWindow : Window
         // (как было раньше) ничего не рисует — Avalonia не от чего строить тень, свечения не видно.
         // cell.Effect при этом трогает только HoverGlow (на наведении) — holder им не используется,
         // так что два эффекта друг другу не мешают и могут гореть одновременно.
+        // EN: a red glow on the "Server" tab while there's an error in the server log that the
+        // user hasn't seen yet (see ServerManager.HasError/ClearError). We attach the effect to the
+        // holder itself (the frame around the "SERVER" label) — it has actual text pixels, from which
+        // DropShadowEffect actually casts a visible shadow; a separate empty transparent layer
+        // (as it was before) draws nothing — Avalonia has nothing to build a shadow from, no glow is visible.
+        // cell.Effect, meanwhile, is only touched by HoverGlow (on hover) — holder doesn't use it,
+        // so the two effects don't interfere with each other and can both be active at once.
         if (key == "server") AttachErrorGlow(holder);
         var cell = new Grid { Margin = new Thickness(0, 0, 4, 0), Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand) };
         cell.Children.Add(holder);
@@ -760,6 +907,7 @@ public sealed class MainWindow : Window
         if (external)
         {
             // маленький значок «открывается в браузере» в правом верхнем углу слова, как в оригинале
+            // EN: a small "opens in browser" icon in the top-right corner of the word, as in the original
             var icon = new Avalonia.Controls.Shapes.Path
             {
                 Data = Geometry.Parse("M0,3 L0,10 L7,10 L7,6 M4,0 L10,0 L10,6 M10,0 L4,6"),
@@ -770,6 +918,7 @@ public sealed class MainWindow : Window
             cell.Children.Add(icon);
         }
         cell.PointerPressed += (_, e) => { e.Handled = true; onClick(); }; // не даём шапке начать перетаскивание
+        // EN: don't let the header start a window drag
         cell.PointerEntered += (_, _) => { if (!AppTheme.Cur.MetalLabels) label.Foreground = AppTheme.Cur.TabActive; Sfx.Hover(); };
         cell.PointerExited += (_, _) => { if (!AppTheme.Cur.MetalLabels) label.Foreground = selected ? AppTheme.Cur.TabActive : AppTheme.Cur.TabText; };
         if (AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(cell, () => AppTheme.Cur.Glow);
@@ -783,6 +932,10 @@ public sealed class MainWindow : Window
     /// ServerManager.HasError true, гасится сразу при ClearError() (пользователь открыл вкладку).
     /// Обновляется по тому же LogChanged, что и сам лог — отдельного события не нужно. target — сама
     /// рамка с текстом (holder), а не пустой слой: только так Avalonia есть от чего рисовать тень.</summary>
+    /// <remarks>EN: A breathing red glow around the "Server" tab label — turned on while
+    /// ServerManager.HasError is true, turned off immediately on ClearError() (the user opened the tab).
+    /// Updated by the same LogChanged event as the log itself — no separate event is needed. target is the
+    /// actual frame with the text (holder), not an empty layer: only that way does Avalonia have something to draw a shadow from.</remarks>
     static void AttachErrorGlow(Border target)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
@@ -804,6 +957,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- уведомления ----------
+    // EN: ---------- notifications ----------
     public void Toast(string text, bool error = false)
     {
         _toastText.Text = text;
@@ -819,6 +973,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- подключение ----------
+    // EN: ---------- connection ----------
     public async Task ConnectAsync(ServerEntry server)
     {
         _connectCts?.Dispose();
@@ -869,6 +1024,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Автоподключение к последнему профилю (если включено в настройках).</summary>
+    /// <remarks>EN: Auto-connect to the last profile (if enabled in settings).</remarks>
     public async Task AutoConnectAsync()
     {
         var s = _st.S;
@@ -891,6 +1047,7 @@ public sealed class MainWindow : Window
     }
 
     // ---------- игра ----------
+    // EN: ---------- game ----------
     public async Task StartGameAsync(bool wipe)
     {
         var p = _st.Active;
@@ -937,9 +1094,11 @@ public sealed class MainWindow : Window
         WindowState = WindowState.Normal;
         Show(); Activate();
         await ReloadActiveAsync(); // подтянуть новый уровень/статистику
+        // EN: pull in the new level/stats
     }
 
     // ---------- язык / трей / выход ----------
+    // EN: ---------- language / tray / exit ----------
     public void ApplyLanguage()
     {
         BuildNav();
@@ -976,7 +1135,9 @@ public sealed class MainWindow : Window
         Tray?.Dispose();
         if (s.StopServerOnExit) ServerManager.Stop();
         // «перед игрой» привязана к игре, остальные режимы — к лаунчеру
+        // EN: "before the game" is tied to the game, the other modes are tied to the launcher
         if (s.ToolCloseWithGame && s.ToolMode != ToolService.ModeBeforeGame) ToolService.Stop();
         StopFpsOverlay(); // на случай если лаунчер закрыли, пока игра (и счётчик FPS) ещё работает
+        // EN: in case the launcher was closed while the game (and the FPS counter) was still running
     }
 }

@@ -36,6 +36,7 @@ public sealed class MiniProfile
     }
 
     // ---------- разбор JSON (регистр ключей не важен) ----------
+    // EN: ---------- JSON parsing (key case doesn't matter) ----------
     public static MiniProfile From(JsonNode? n)
     {
         var o = n as JsonObject ?? new JsonObject();
@@ -45,6 +46,7 @@ public sealed class MiniProfile
             Nickname = J.Str(o, "nickname"),
             Side = J.Str(o, "side"),
             // сервер SPT называет поля коротко: currlvl / currexp / prevexp / nextlvl / maxlvl
+            // EN: the SPT server uses short field names: currlvl / currexp / prevexp / nextlvl / maxlvl
             Level = (int)J.NumAny(o, "currlvl", "currentLevel", "level"),
             Exp = J.NumAny(o, "currexp", "currentExp", "currentExperience"),
             PreviousExp = J.NumAny(o, "prevexp", "previousExp", "previousExperience"),
@@ -71,6 +73,7 @@ public sealed class MiniProfile
 }
 
 /// <summary>Небольшие помощники для JsonNode с нечувствительными к регистру ключами.</summary>
+/// <remarks>EN: Small helpers for JsonNode with case-insensitive keys.</remarks>
 public static class J
 {
     public static JsonNode? Get(JsonObject o, string key)
@@ -93,6 +96,7 @@ public static class J
     }
 
     /// <summary>Первое найденное числовое поле из списка возможных имён.</summary>
+    /// <remarks>EN: The first numeric field found from a list of possible names.</remarks>
     public static long NumAny(JsonObject o, params string[] keys)
     {
         foreach (var k in keys)
@@ -108,6 +112,7 @@ public static class J
     }
 
     /// <summary>Если ответ обёрнут как { "response": ... } — достаёт содержимое.</summary>
+    /// <remarks>EN: If the response is wrapped as { "response": ... } — extracts the content.</remarks>
     public static JsonNode? Unwrap(JsonNode? n)
     {
         if (n is JsonObject o && Get(o, "response") is { } r) return r;

@@ -33,6 +33,36 @@ namespace SptLauncher;
 /// Сервер должен быть остановлен (SeasonService это тоже требует) — иначе наша правка файла
 /// профиля может быть перезаписана сервером и потеряна.
 /// </summary>
+/// <remarks>
+/// EN: Skips the forced intro raid ("Intro") on Ground Zero that the server
+/// auto-starts for every new character.
+///
+/// How it works (figured out by decompiling SPTarkov.Server.Core.dll + the server database):
+/// - globals.json has config.Tutorial.TutorAutoStartQuestId — the ID of the quest the server
+///   automatically assigns ("AutoStart") to any new profile right when the character is created.
+/// - The completion condition for this quest (templates/quests.json) is to extract from a raid (with any status:
+///   Survived/Runner/Killed/MIA/Left/Transit) on one of the locations Sandbox_start/Sandbox/
+///   Sandbox_high/Interchange — i.e. exactly "go do a raid on Ground Zero".
+/// - Until this quest is completed, other maps aren't selectable (this is checked by the server/
+///   client based precisely on this quest's status in the profile; there's no separate "list of unlocked maps" in the
+///   profile — verified: UnlockedInfo only stores crafting recipes).
+/// - The quest's rewards (rewards.Success) are unlocking Shoreline (LocationUnlock — doesn't require
+///   a separate entry in the profile) and two traders (TraderUnlock + TraderDialogueUnlock — for them the
+///   unlocked/dialogueAvailable flags are raised in the profile's TradersInfo).
+///
+/// IMPORTANT (found after the first version of this fix didn't work — the game still loaded
+/// the intro raid): the decision of "whether to load the tutorial or not" is made NOT by this quest's status, but by a
+/// separate top-level profile flag — <c>profile.spt.tutorialCompleted</c> (bool). This can be seen
+/// from the decompiled HTTP handler ProfileCallbacks.GetTutorGameCheck → if the client's own
+/// skipTutorial isn't set in the request, the server responds with LaunchTutorGame = !profile.spt.tutorialCompleted.
+/// Fixing the quest's status is useful (it's also what grants the rewards — the traders), but without this flag the game
+/// still considers the tutorial not completed. We now set both.
+///
+/// The quest ID and conditions are NOT hardcoded — they're read dynamically from the server database on every
+/// call, so as not to break when SPT updates (the developers change the IDs on wipes/patches).
+/// The server must be stopped (SeasonService requires this too) — otherwise our edit of the
+/// profile file might get overwritten by the server and lost.
+/// </remarks>
 public static class TutorialSkipService
 {
     static string? ServerDir(Settings s)
@@ -51,6 +81,7 @@ public static class TutorialSkipService
     }
 
     /// <summary>Результат проверки/правки — для текста тоста.</summary>
+    /// <remarks>EN: The result of the check/fix — for the toast text.</remarks>
     public enum Result { AlreadyDone, Done, ServerRunning, NotFound, Error }
 
     public static (Result result, string message) Skip(Settings s, string profileId)
@@ -65,6 +96,7 @@ public static class TutorialSkipService
         try
         {
             // 1) ID вступительного квеста — из globals.json, config.Tutorial.TutorAutoStartQuestId.
+            // EN: 1) The intro quest's ID — from globals.json, config.Tutorial.TutorAutoStartQuestId.
             var globalsPath = Path.Combine(serverDir, "SPT_Data", "database", "globals.json");
             if (!File.Exists(globalsPath)) return (Result.Error, Loc.T("tutSkipGlobalsNotFound"));
             var globalsRoot = JsonNode.Parse(File.ReadAllText(globalsPath)) as JsonObject;
@@ -74,6 +106,7 @@ public static class TutorialSkipService
             if (string.IsNullOrWhiteSpace(questId)) return (Result.Error, Loc.T("tutSkipQuestIdNotFound"));
 
             // 2) Сам квест (условия завершения + награды) — из templates/quests.json (большой файл).
+            // EN: 2) The quest itself (completion conditions + rewards) — from templates/quests.json (a large file).
             var questsPath = Path.Combine(serverDir, "SPT_Data", "database", "templates", "quests.json");
             if (!File.Exists(questsPath)) return (Result.Error, Loc.T("tutSkipQuestsDbNotFound"));
             var questsRoot = JsonNode.Parse(File.ReadAllText(questsPath)) as JsonObject;
@@ -103,6 +136,7 @@ public static class TutorialSkipService
                 }
 
             // 3) Профиль игрока.
+            // EN: 3) The player's profile.
             var profileText = File.ReadAllText(profilePath);
             var profileRoot = JsonNode.Parse(profileText) as JsonObject;
             var pmc = profileRoot != null && J.Get(profileRoot, "characters") is JsonObject chars
@@ -111,6 +145,8 @@ public static class TutorialSkipService
 
             // Главный флаг — именно его проверяет сервер (ProfileCallbacks.GetTutorGameCheck),
             // решая, грузить ли вступительный рейд. Если он уже true — делать больше нечего.
+            // EN: The main flag — this is exactly what the server checks (ProfileCallbacks.GetTutorGameCheck)
+            // when deciding whether to load the intro raid. If it's already true — there's nothing more to do.
             var spt = J.Get(profileRoot, "spt") as JsonObject;
             if (spt != null && J.Get(spt, "tutorialCompleted") is JsonValue tcv && tcv.GetValue<bool>())
                 return (Result.AlreadyDone, Loc.T("tutSkipAlreadyDone"));
@@ -123,6 +159,7 @@ public static class TutorialSkipService
                 if (q is JsonObject qo && string.Equals(J.Str(qo, "qid"), questId, StringComparison.OrdinalIgnoreCase)) { entry = qo; break; }
 
             // Бэкап профиля перед правкой — это сохранение игрока, трогаем его только один раз и аккуратно.
+            // EN: A profile backup before editing — this is the player's save, we touch it only once and carefully.
             File.Copy(profilePath, profilePath + ".before-tutorial-skip.bak", overwrite: true);
 
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -152,6 +189,7 @@ public static class TutorialSkipService
             }
 
             // Разблокировка трейдеров — то же, что обычное завершение квеста применило бы к TradersInfo.
+            // EN: Unlocking traders — the same thing a normal quest completion would apply to TradersInfo.
             var tradersInfo = J.Get(pmc, "TradersInfo") as JsonObject;
             if (tradersInfo != null)
             {

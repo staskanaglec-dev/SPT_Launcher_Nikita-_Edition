@@ -4,6 +4,7 @@ using Avalonia.Controls;
 namespace SptLauncher;
 
 /// <summary>Иконка в трее: «Открыть», страницы модов выбранного сервера, «Выход».</summary>
+/// <remarks>EN: Tray icon: "Open", the mod pages of the selected server, "Exit".</remarks>
 public sealed class TrayService : IDisposable
 {
     readonly MainWindow _w;
