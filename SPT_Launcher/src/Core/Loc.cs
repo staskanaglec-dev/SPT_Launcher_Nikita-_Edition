@@ -174,6 +174,29 @@ public static class Loc
         ["niIconEffectSpeed"] = ("Скорость эффекта значка", "Icon effect speed"),
         ["niRestartHint"] = ("Превью выше показывает ник похоже на то, как он будет выглядеть в игре (в самой игре цвет и анимация применяются по буквам точнее, чем в этом упрощённом превью). Изменения подхватываются в игре в течение секунды, без перезапуска.",
             "The preview above is a close approximation of how the nickname will look in game (the real in-game rendering colors per-letter more precisely than this simplified preview). Changes apply in-game within a second, no restart needed."),
+        // настройки мода BD-Scourge sound detected (бывш. BossSense, см. BossSenseSettingsPage) —
+        // читает/пишет BepInEx/config/com.stas.bosssense.cfg, который генерирует сам мод.
+        // EN: settings for the BD-Scourge sound detected mod (formerly BossSense, see
+        // BossSenseSettingsPage) — reads/writes BepInEx/config/com.stas.bosssense.cfg, which the
+        // mod itself generates.
+        ["bsTitle"] = ("Настройки BD-Scourge sound detected", "BD-Scourge sound detected settings"),
+        ["bsCfgMissing"] = ("Файл конфига не найден:\n{0}\n\nЗапустите игру хотя бы раз с установленным модом — конфиг создастся автоматически.",
+            "Config file not found:\n{0}\n\nRun the game at least once with the mod installed — the config is created automatically."),
+        ["bsModEnabled"] = ("Мод включён", "Mod enabled"),
+        ["bsModEnabledHint"] = ("Полностью выключает мод — звуков 'Обнаружение' и 'Контакт' больше не будет, даже если они включены ниже по отдельности.",
+            "Fully disables the mod — neither 'Detection' nor 'Contact' will play, even if each is enabled below."),
+        ["bsDetection"] = ("Обнаружение", "Detection"),
+        ["bsDetectionEnabled"] = ("Звук 'Обнаружение' включён", "'Detection' sound enabled"),
+        ["bsDetectionVolume"] = ("Громкость 'Обнаружение'", "'Detection' volume"),
+        ["bsDetectionHint"] = ("Разовый звук, который играет один раз при входе цели в дальний радиус обнаружения.",
+            "A one-shot sound that plays once when a target enters the far detection radius."),
+        ["bsContact"] = ("Контакт", "Contact"),
+        ["bsContactEnabled"] = ("Звук 'Контакт' включён", "'Contact' sound enabled"),
+        ["bsContactVolume"] = ("Громкость 'Контакт'", "'Contact' volume"),
+        ["bsContactHint"] = ("Зацикленный звук сердцебиения, громкость которого плавно растёт по мере приближения цели, и выключается вплотную.",
+            "A looping heartbeat sound whose volume ramps up as the target gets closer, and goes silent at point-blank range."),
+        ["bsRestartHint"] = ("Дистанции срабатывания и кулдаун между циклами настраиваются в самом файле конфига мода — здесь только вкл/выкл и громкость звуков. Изменения подхватываются в игре в течение секунды, без перезапуска.",
+            "Trigger distances and the cooldown between cycles are configured in the mod's own config file — this page only covers on/off and volume per sound. Changes apply in-game within a second, no restart needed."),
         ["fxColorTheme"] = ("Как в теме", "Theme color"),
         ["setHoverStyle"] = ("Стиль наведения на кнопки", "Button hover style"),
         ["hoverStylePulse"] = ("Пульс (по умолчанию)", "Pulse (default)"),

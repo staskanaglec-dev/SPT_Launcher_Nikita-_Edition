@@ -640,6 +640,11 @@ public sealed class MainWindow : Window
     /// where to return (to the same place it was opened from), see the calls in ModsPage/ProfilePage.</remarks>
     public void ShowNicknameIconSettings(string gameDir, Action back) => Navigate(() => NicknameIconSettingsPage.Build(this, gameDir, back));
 
+    /// <summary>Настройки клиентского мода BD-Scourge sound detected (бывш. BossSense) — та же схема,
+    /// что и ShowNicknameIconSettings: отдельная страница, открывается из вкладки "Моды", back — куда
+    /// вернуться (см. вызов в ModsPage).</summary>
+    public void ShowBossSenseSettings(string gameDir, Action back) => Navigate(() => BossSenseSettingsPage.Build(this, gameDir, back));
+
     /// <summary>Выбор профиля: если нет подключения — сначала подключаемся к последнему (или первому) серверу.</summary>
     /// <remarks>EN: Profile selection: if not connected — first connect to the last (or first) server.</remarks>
     public async Task OpenProfileSelectionAsync()

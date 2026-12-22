@@ -167,7 +167,13 @@ public static class ModsPage
             var fileCopy = f;
             rows.Add(new ModRow
             {
-                Name = name,
+                // BossSense переименован в "BD-Scourge sound detected" только для отображения —
+                // сам файл/папка/GUID остались прежними (BossSense.dll), чтобы не ломать уже
+                // собранное на ПК и не терять существующий .cfg.
+                // EN: BossSense is renamed to "BD-Scourge sound detected" for display only — the
+                // actual file/folder/GUID stay the same (BossSense.dll), so nothing already built
+                // on the PC breaks and the existing .cfg isn't lost.
+                Name = string.Equals(name, "BossSense", StringComparison.OrdinalIgnoreCase) ? "BD-Scourge sound detected" : name,
                 Sub = sub,
                 Enabled = enabled,
                 Toggle = v =>
@@ -188,13 +194,15 @@ public static class ModsPage
                     catch (Exception ex) { Log.Error("toggle client mod", ex); w.Toast(ex.Message, true); }
                     refresh();
                 },
-                // Пока единственный мод со своим редактором конфига прямо в лаунчере —
-                // остальные моды просто не получают шестерёнку (Settings остаётся null).
-                // EN: Currently the only mod with its own config editor right in the launcher —
-                // other mods simply don't get a gear button (Settings stays null).
+                // Моды со своим редактором конфига прямо в лаунчере — остальные просто не
+                // получают шестерёнку (Settings остаётся null).
+                // EN: Mods with their own config editor right in the launcher — other mods
+                // simply don't get a gear button (Settings stays null).
                 Settings = string.Equals(name, "NicknameIcon", StringComparison.OrdinalIgnoreCase)
                     ? () => w.ShowNicknameIconSettings(gameDir, () => w.ShowServers())
-                    : null,
+                    : string.Equals(name, "BossSense", StringComparison.OrdinalIgnoreCase)
+                        ? () => w.ShowBossSenseSettings(gameDir, () => w.ShowServers())
+                        : null,
             });
         }
 
