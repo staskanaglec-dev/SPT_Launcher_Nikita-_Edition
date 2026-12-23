@@ -994,6 +994,36 @@ public static class ServicesTabPatch
 
         try
         {
+            // ДИАГНОСТИКА: найти строку-кнопку списка "Услуги" с текстом "Тактическая одежда"
+            // (Стасян попросил переименовать её в "Дизайнерская Экипировка") — это НЕ заголовок
+            // внутри самого TacticalClothingView (его уже переименовали в "Бутик"), а отдельная
+            // кнопка-строка в списке услуг трейдера, которая ВЕДЁТ в этот экран. Ищем все
+            // TextMeshProUGUI во всей сцене с таким текстом и логируем полный путь, чтобы найти,
+            // на каком объекте она висит.
+            try
+            {
+                var allTexts = UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshProUGUI>(true);
+                foreach (var t in allTexts)
+                {
+                    if (t.text != null && t.text.Contains("Тактическая одежда"))
+                    {
+                        var path = new System.Text.StringBuilder(t.gameObject.name);
+                        var p = t.transform.parent;
+                        while (p != null)
+                        {
+                            path.Insert(0, p.name + "/");
+                            p = p.parent;
+                        }
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE: [поиск кнопки-строки] найден TextMeshProUGUI с текстом \"{t.text}\" по пути: {path}");
+                    }
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"TailorTrader PROBE: [поиск кнопки-строки] упал: {e}");
+            }
+
             var found = UnityEngine.Object.FindObjectsOfType<TacticalClothingView>(true);
             Plugin.Logger.LogInfo(
                 $"TailorTrader PROBE: ServicesScreen.Show для Маши — TacticalClothingView в сцене: {found.Length}");
