@@ -109,6 +109,12 @@ public static class ServicesTabPatch
             // если найдём его по компонентам Toggle/Button в детях.
             HideUndressToggle(__instance.transform);
             DumpHeaderBarSiblings(__instance);
+
+            // Стасян показал скриншотом: при зуме плечи/рюкзак обрезаются жёсткой рамкой — это рамка
+            // RawImage "PlayerModelPreview" (левые 35% экрана), а не порядок отрисовки UI. Расширяем её
+            // и поднимаем в порядке отрисовки выше "Lists" (там всё равно пока пусто — списки товаров
+            // ещё не наполнены), чтобы модель не упиралась в край и не пряталась под список.
+            WidenPlayerModelPreview(__instance.transform);
         }
         catch (System.Exception e)
         {
@@ -141,6 +147,43 @@ public static class ServicesTabPatch
     // шлема, см. ApplyTestHelmetTexture/_helmetRendererForAim), плавно смешивая с исходным поворотом.
     // Так прицел всегда геометрически верный на любом уровне зума, а не подобран на глаз.
     private static MeshRenderer _helmetRendererForAim;
+
+    private static RectTransform _previewRect;
+    private static Vector2 _previewRectOriginalAnchorMax;
+    private static int _previewRectOriginalSiblingIndex;
+    private const float WidenedAnchorMaxX = 0.65f; // было 0.35 — расширяем почти до середины экрана
+
+    private static void WidenPlayerModelPreview(Transform viewRoot)
+    {
+        try
+        {
+            var found = viewRoot.Find("PlayerModelPreview") as RectTransform;
+            if (found == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: WidenPlayerModelPreview — \"PlayerModelPreview\" не найден прямым ребёнком.");
+                return;
+            }
+
+            _previewRect = found;
+            _previewRectOriginalAnchorMax = found.anchorMax;
+            _previewRectOriginalSiblingIndex = found.GetSiblingIndex();
+
+            var newAnchorMax = found.anchorMax;
+            newAnchorMax.x = WidenedAnchorMaxX;
+            found.anchorMax = newAnchorMax;
+
+            // "Lists" (пустые пока колонки Верх/Низ) рисуется позже по порядку детей — поднимаем
+            // PlayerModelPreview выше него, иначе расширенная модель всё равно спрячется под список.
+            found.SetAsLastSibling();
+
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: PlayerModelPreview расширен: anchorMax.x {_previewRectOriginalAnchorMax.x} -> {newAnchorMax.x}, поднят в конец порядка отрисовки.");
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: WidenPlayerModelPreview упал: {e}");
+        }
+    }
 
     private static void DumpPreviewRawImage(RenderTexture targetTexture)
     {
@@ -291,6 +334,17 @@ public static class ServicesTabPatch
                 _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
                 _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
             }
+
+            // Возвращаем PlayerModelPreview к исходным размеру/порядку отрисовки — этот RawImage
+            // используется и другими экранами (обычный Ragman и т.п.), нельзя оставлять его
+            // расширенным/поднятым навсегда.
+            if (_previewRect != null)
+            {
+                var anchorMax = _previewRect.anchorMax;
+                anchorMax.x = _previewRectOriginalAnchorMax.x;
+                _previewRect.anchorMax = anchorMax;
+                _previewRect.SetSiblingIndex(_previewRectOriginalSiblingIndex);
+            }
         }
         catch (System.Exception e)
         {
@@ -299,6 +353,7 @@ public static class ServicesTabPatch
         finally
         {
             _previewCamera = null;
+            _previewRect = null;
         }
     }
 
