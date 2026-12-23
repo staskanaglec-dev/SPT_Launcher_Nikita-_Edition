@@ -239,6 +239,32 @@ public static class ServicesTabPatch
                 if (b == null) continue;
                 Plugin.Logger.LogInfo($"TailorTrader PROBE:   Button[{i}] GameObject=\"{b.gameObject.name}\" activeSelf={b.gameObject.activeSelf}");
             }
+
+            // Ни одной подходящей кнопки среди Button/Toggle не нашлось — значит "раздеть" сделана
+            // не этими компонентами (может быть просто Image с EventTrigger/IPointerClickHandler,
+            // как у иконок фильтра BEAR/USEC). Ищем по ИМЕНИ объекта среди ВСЕХ трансформов экрана
+            // и для совпадений выводим полный список компонентов на них — так опознаем механизм.
+            string[] keywords = { "full", "equip", "undress", "naked", "strip", "body", "nake", "gear" };
+            var allTransforms = root.GetComponentsInChildren<Transform>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: всего трансформов в экране: {allTransforms.Length}, ищу по ключевым словам...");
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                var t = allTransforms[i];
+                if (t == null) continue;
+                string lname = t.gameObject.name.ToLowerInvariant();
+
+                bool match = false;
+                foreach (var kw in keywords)
+                {
+                    if (lname.Contains(kw)) { match = true; break; }
+                }
+                if (!match) continue;
+
+                var comps = t.GetComponents<Component>();
+                var compNames = comps.Select(c => c == null ? "null" : c.GetType().Name);
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   [по имени] GameObject=\"{t.gameObject.name}\" activeSelf={t.gameObject.activeSelf} компоненты=[{string.Join(", ", compNames)}]");
+            }
         }
         catch (System.Exception e)
         {
