@@ -201,7 +201,10 @@ public static class ServicesTabPatch
             // верх тела (голова/броник), а не пояс/штаны.
             float zoomT = Mathf.InverseLerp(_previewCameraOriginalFov, MinFov, newFov);
             var pos = _previewCameraOriginalLocalPos;
-            pos.y += zoomT * UpOffsetAtMaxZoom;
+            // ВАЖНО: эмпирически знак оказался обратным — Стасян подтвердил, что "+" целится в пах
+            // (камера, судя по всему, смотрит под углом вниз, и подъём камеры при неизменном угле
+            // лишь опускает точку прицела на теле ниже). Поэтому здесь "-", а не "+".
+            pos.y -= zoomT * UpOffsetAtMaxZoom;
             _previewCamera.transform.localPosition = pos;
         }
         catch (System.Exception e)
