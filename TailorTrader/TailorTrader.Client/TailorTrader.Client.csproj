@@ -88,6 +88,11 @@
       <HintPath>$(BepInExInterop)Sirenix.Serialization.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- TextMeshProUGUI (переименование заголовка экрана "Тактическая одежда" -> "Бутик" у Маши) -->
+    <Reference Include="Unity.TextMeshPro">
+      <HintPath>$(BepInExInterop)Unity.TextMeshPro.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <!-- После сборки сразу кладём готовую длл в BepInEx/plugins/TailorTrader, а заодно —

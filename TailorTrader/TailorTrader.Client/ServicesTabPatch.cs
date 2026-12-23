@@ -7,6 +7,7 @@ using EFT.Quests;
 using EFT.Trading;
 using EFT.UI;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
 
 namespace TailorTrader.Client;
@@ -182,6 +183,17 @@ public static class ServicesTabPatch
     // Так прицел всегда геометрически верный на любом уровне зума, а не подобран на глаз.
     private static MeshRenderer _helmetRendererForAim;
 
+    // У Маши своя тема — "Бутик" дизайнерской одежды (не ванильная "Тактическая одежда"). Подменяем
+    // заголовок экрана (Header/Title) напрямую в TextMeshProUGUI.text — LocalizedText переписывает
+    // его только в OnEnable()/при смене языка игры (подтверждено дампом метаданных), НЕ каждый кадр,
+    // так что ручная подмена спокойно держится, пока открыт экран. Та же защита от "залипания
+    // исходного значения уже изменённым" (см. _previewRectOriginalCapturedFor-паттерн ниже и в
+    // WidenPlayerModelPreview) — иначе рискуем один раз закэшировать "Бутик" как "исходное" и потом
+    // никогда не вернуть ванильное название другим торговцам.
+    private static TextMeshProUGUI _headerTitleText;
+    private static string _headerTitleOriginalText;
+    private const string MashaHeaderTitle = "Бутик";
+
     private static RectTransform _previewRect;
     private static Vector2 _previewRectOriginalAnchorMax;
     private static int _previewRectOriginalSiblingIndex;
@@ -268,10 +280,50 @@ public static class ServicesTabPatch
                 _previewFrameRect.anchorMax = frameAnchorMax;
                 _previewFrameRect = null;
             }
+
+            if (_headerTitleText != null)
+            {
+                _headerTitleText.text = _headerTitleOriginalText;
+                _headerTitleText = null;
+            }
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: RestoreCameraAndPanelWidenIfNeeded упал: {e}");
+        }
+    }
+
+    // Переименовывает заголовок экрана ("Тактическая одежда" -> "Бутик") для Маши. Вызывается из
+    // того же места и так же однократно за сессию, что и WidenPlayerModelPreview (см. _panelFixApplied
+    // в Update_Postfix) — и с той же защитой от повторного захвата уже подменённого текста как
+    // "исходного" (идентичный баг чуть не повторили бы здесь, не будь этой проверки).
+    private static void RenameHeaderTitle(Transform viewRoot)
+    {
+        try
+        {
+            var header = viewRoot.Find("Header");
+            var titleNode = header != null ? header.Find("Title") : null;
+            var tmp = titleNode != null ? titleNode.GetComponent<TextMeshProUGUI>() : null;
+            if (tmp == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: RenameHeaderTitle — \"Header/Title\" (TextMeshProUGUI) не найден.");
+                return;
+            }
+
+            bool alreadyCached = _headerTitleText == tmp;
+            _headerTitleText = tmp;
+            if (!alreadyCached)
+            {
+                _headerTitleOriginalText = tmp.text;
+            }
+
+            tmp.text = MashaHeaderTitle;
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: заголовок экрана переименован: \"{_headerTitleOriginalText}\" -> \"{MashaHeaderTitle}\".");
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: RenameHeaderTitle упал: {e}");
         }
     }
 
@@ -606,6 +658,7 @@ public static class ServicesTabPatch
                     {
                         WidenPlayerModelPreview(viewRoot);
                         DumpPanelBackgrounds(viewRoot);
+                        RenameHeaderTitle(viewRoot);
                         _panelFixApplied = true;
                     }
                 }
@@ -720,6 +773,11 @@ public static class ServicesTabPatch
                 frameAnchorMax.x = _previewFrameRectOriginalAnchorMax.x;
                 _previewFrameRect.anchorMax = frameAnchorMax;
             }
+
+            if (_headerTitleText != null)
+            {
+                _headerTitleText.text = _headerTitleOriginalText;
+            }
         }
         catch (System.Exception e)
         {
@@ -731,6 +789,7 @@ public static class ServicesTabPatch
             _previewCameraOriginalCapturedFor = null;
             _previewRect = null;
             _previewFrameRect = null;
+            _headerTitleText = null;
         }
     }
 
