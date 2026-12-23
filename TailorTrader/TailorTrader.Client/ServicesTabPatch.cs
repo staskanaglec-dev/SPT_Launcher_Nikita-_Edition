@@ -164,6 +164,10 @@ public static class ServicesTabPatch
     // корень Header/Preview/PlayerModelPreview/Lists/Control найден через RawImage).
     private static bool _panelFixApplied;
 
+    // Диагностика: ищет кнопку-строку списка "Услуги" с текстом "Тактическая одежда" — сбрасывается
+    // в Show_Postfix, выполняется один раз в Update_Postfix (на Show() объект ещё не готов).
+    private static bool _rowSearchDone;
+
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
     // Это НЕ связано с зумом/расширением Маши (подтверждено логом — к моменту переключения они
@@ -664,6 +668,37 @@ public static class ServicesTabPatch
                 }
             }
 
+            if (!_rowSearchDone)
+            {
+                try
+                {
+                    var allTexts = UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshProUGUI>(true);
+                    foreach (var t in allTexts)
+                    {
+                        if (t.text != null && t.text.Contains("Тактическая одежда"))
+                        {
+                            var path = new System.Text.StringBuilder(t.gameObject.name);
+                            var p = t.transform.parent;
+                            while (p != null)
+                            {
+                                path.Insert(0, p.name + "/");
+                                p = p.parent;
+                            }
+                            Plugin.Logger.LogInfo(
+                                $"TailorTrader PROBE: [поиск кнопки-строки] найден TextMeshProUGUI с текстом \"{t.text}\" по пути: {path}");
+                        }
+                    }
+                }
+                catch (System.Exception e)
+                {
+                    Plugin.Logger.LogError($"TailorTrader PROBE: [поиск кнопки-строки] упал: {e}");
+                }
+                finally
+                {
+                    _rowSearchDone = true;
+                }
+            }
+
             if (_previewCamera == null || !__instance._isOverPlayerModel)
             {
                 return;
@@ -994,35 +1029,11 @@ public static class ServicesTabPatch
 
         try
         {
-            // ДИАГНОСТИКА: найти строку-кнопку списка "Услуги" с текстом "Тактическая одежда"
-            // (Стасян попросил переименовать её в "Дизайнерская Экипировка") — это НЕ заголовок
-            // внутри самого TacticalClothingView (его уже переименовали в "Бутик"), а отдельная
-            // кнопка-строка в списке услуг трейдера, которая ВЕДЁТ в этот экран. Ищем все
-            // TextMeshProUGUI во всей сцене с таким текстом и логируем полный путь, чтобы найти,
-            // на каком объекте она висит.
-            try
-            {
-                var allTexts = UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshProUGUI>(true);
-                foreach (var t in allTexts)
-                {
-                    if (t.text != null && t.text.Contains("Тактическая одежда"))
-                    {
-                        var path = new System.Text.StringBuilder(t.gameObject.name);
-                        var p = t.transform.parent;
-                        while (p != null)
-                        {
-                            path.Insert(0, p.name + "/");
-                            p = p.parent;
-                        }
-                        Plugin.Logger.LogInfo(
-                            $"TailorTrader PROBE: [поиск кнопки-строки] найден TextMeshProUGUI с текстом \"{t.text}\" по пути: {path}");
-                    }
-                }
-            }
-            catch (System.Exception e)
-            {
-                Plugin.Logger.LogError($"TailorTrader PROBE: [поиск кнопки-строки] упал: {e}");
-            }
+            // Диагностика поиска строки-кнопки списка услуг перенесена в Update_Postfix (см.
+            // _rowSearchDone) — на момент самого Show() нужный TextMeshProUGUI ещё не успевает
+            // получить текст (видимо, локализация/раскладка списка услуг происходит на кадр позже),
+            // поиск здесь ничего не находил.
+            _rowSearchDone = false;
 
             var found = UnityEngine.Object.FindObjectsOfType<TacticalClothingView>(true);
             Plugin.Logger.LogInfo(
