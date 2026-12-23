@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>TailorTrader.Server</AssemblyName>
+    <RootNamespace>TailorTrader.Server</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <!--
+    Этот проект должен лежать внутри папки игры, рядом с остальными нашими модами,
+    например: D:\Games\SPT-5.0-BE\ModDev\TailorTrader\TailorTrader.Server\TailorTrader.Server.csproj
+    Тогда GameDir по умолчанию (..\..\) указывает прямо на D:\Games\SPT-5.0-BE\.
+    Если положишь проект в другое место — передай свой путь:
+    dotnet build -p:GameDir="D:\Games\SPT-5.0-BE\"  (обязательно с "\" на конце)
+  -->
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)'==''">..\..\</GameDir>
+    <SptRuntimeDir>$(GameDir)SPT_Runtime\</SptRuntimeDir>
+  </PropertyGroup>
+
+  <!-- Все референсы — на уже собранные сборки самого сервера SPT 5.0 (C#-ядро),
+       которые лежат прямо в SPT_Runtime. Ничего не копируем себе (Private=false) —
+       на сервере они и так есть, нам нужны только для компиляции. -->
+  <ItemGroup>
+    <Reference Include="SPTarkov.Common">
+      <HintPath>$(SptRuntimeDir)SPTarkov.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.DI">
+      <HintPath>$(SptRuntimeDir)SPTarkov.DI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Reflection">
+      <HintPath>$(SptRuntimeDir)SPTarkov.Reflection.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Server.Assets">
+      <HintPath>$(SptRuntimeDir)SPTarkov.Server.Assets.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SPTarkov.Server.Core">
+      <HintPath>$(SptRuntimeDir)SPTarkov.Server.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="SemanticVersioning">
+      <HintPath>$(SptRuntimeDir)SemanticVersioning.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- db/ и Resources/ (аватар трейдера) должны уехать рядом с собранной длл внутрь
+       user/mods/TailorTrader — именно оттуда ModHelper.GetJsonDataFromModFile их читает. -->
+  <ItemGroup>
+    <None Include="db\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Resources\**\*.*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- После сборки сразу кладём готовый мод в SPT_Runtime/user/mods/TailorTrader -->
+  <Target Name="CopyToServerMods" AfterTargets="Build">
+    <ItemGroup>
+      <TailorTraderOutputs Include="$(OutputPath)**\*.*" />
+    </ItemGroup>
+    <MakeDir Directories="$(SptRuntimeDir)user\mods\TailorTrader" />
+    <Copy SourceFiles="@(TailorTraderOutputs)" DestinationFolder="$(SptRuntimeDir)user\mods\TailorTrader\%(RecursiveDir)" />
+  </Target>
+
+</Project>

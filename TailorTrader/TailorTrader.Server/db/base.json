@@ -1,0 +1,94 @@
+{
+  "_id": "3a59b087d05bb6f15cf3db14",
+  "name": "Портной",
+  "surname": "",
+  "nickname": "tailor",
+  "location": "Где-то на Таможне",
+  "avatar": "/files/trader/avatar/tailor.jpg",
+  "balance_rub": 0,
+  "balance_dol": 0,
+  "balance_eur": 0,
+  "currency": "RUB",
+  "discount": 0,
+  "discount_end": 0,
+  "buyer_up": false,
+  "customization_seller": false,
+  "gridHeight": 0,
+  "sell_modifier_for_prohibited_items": 20,
+  "unlockedByDefault": true,
+  "medic": false,
+  "repair": {
+    "availability": false,
+    "currency": "RUB",
+    "currency_coefficient": 100,
+    "price_rate": 1,
+    "quality": 0,
+    "excluded_category": []
+  },
+  "insurance": {
+    "availability": false,
+    "min_payment": 0,
+    "min_return_hour": 0,
+    "max_return_hour": 0,
+    "max_storage_time": 0,
+    "excluded_category": []
+  },
+  "items_buy": {
+    "category": [],
+    "id_list": []
+  },
+  "items_buy_prohibited": {
+    "category": [],
+    "id_list": []
+  },
+  "sell_category": [],
+  "isAvailableInPVE": true,
+  "isCanTransferItems": false,
+  "isCanTransferItemsFromPve": false,
+  "loyaltyLevels": [
+    {
+      "minLevel": 1,
+      "minSalesSum": 0,
+      "minStanding": 0,
+      "buy_price_coef": 100,
+      "exchange_price_coef": 100,
+      "heal_price_coef": 100,
+      "insurance_price_coef": 100,
+      "repair_price_coef": 100
+    },
+    {
+      "minLevel": 2,
+      "minSalesSum": 0,
+      "minStanding": 0.2,
+      "buy_price_coef": 90,
+      "exchange_price_coef": 90,
+      "heal_price_coef": 90,
+      "insurance_price_coef": 90,
+      "repair_price_coef": 90
+    },
+    {
+      "minLevel": 3,
+      "minSalesSum": 0,
+      "minStanding": 0.5,
+      "buy_price_coef": 80,
+      "exchange_price_coef": 80,
+      "heal_price_coef": 80,
+      "insurance_price_coef": 80,
+      "repair_price_coef": 80
+    },
+    {
+      "minLevel": 4,
+      "minSalesSum": 0,
+      "minStanding": 0.75,
+      "buy_price_coef": 75,
+      "exchange_price_coef": 75,
+      "heal_price_coef": 75,
+      "insurance_price_coef": 75,
+      "repair_price_coef": 75
+    }
+  ],
+  "mainDialogue": "",
+  "availableInRaid": false,
+  "refreshTraderRagfairOffers": false,
+  "nextResupply": 0
+}
