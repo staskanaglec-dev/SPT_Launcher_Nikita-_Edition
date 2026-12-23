@@ -114,9 +114,11 @@ public static class ServicesTabPatch
             // anchorMax.x сломало дефолтный (неприближенный) вид — модель стала мельче и съехала
             // вниз. Похоже, в этом экране размер/аспект этого RawImage как-то связан с реальным
             // расчётом кадра камеры (viewport/аспект), не только с тем, что видно на экране.
-            // Трогать это рискованно — зум через LookAt на шлем уже решает реальную проблему
-            // (обрезку при приближении), а пустые панели по бокам — чисто косметика, не критично.
-            // WidenPlayerModelPreview(__instance.transform); — оставлено как есть, не вызывается.
+            // Трогать РАЗМЕР этого RawImage больше не будем. Но Стасян настаивает — боковые пустые
+            // панели всё равно визуально "коробят" модель. Вместо изменения размера ищем, есть ли
+            // у "Lists"/"Preview" СВОЙ видимый фон (Image), который можно просто ВЫКЛЮЧИТЬ (не трогая
+            // RectTransform) — так не заденем камеру, но визуально откроем пространство по бокам.
+            DumpPanelBackgrounds(__instance.transform);
         }
         catch (System.Exception e)
         {
@@ -161,6 +163,42 @@ public static class ServicesTabPatch
     // раз обе колонки товаров (Верх/Низ) сейчас пустые, занимаем почти всё доступное место справа
     // (левую панель со списком услуг трейдера НЕ трогаем — она общая для всех торговцев).
     private const float WidenedAnchorMaxX = 0.97f; // было 0.35
+
+    // Ищем на "Lists" (и на "Preview" — рамке позади RawImage) собственные Image/RawImage-компоненты
+    // (не размер, а именно ВИЗУАЛЬНЫЙ фон), которые теоретически можно выключить без изменения
+    // RectTransform — это не тронет камеру, только уберёт видимую "коробку" по бокам.
+    private static void DumpPanelBackgrounds(Transform viewRoot)
+    {
+        try
+        {
+            string[] names = { "Lists", "Preview", "UpperBody", "LowerBody", "Header", "Control" };
+            foreach (var name in names)
+            {
+                var t = viewRoot.Find(name);
+                if (t == null)
+                {
+                    Plugin.Logger.LogWarning($"TailorTrader PROBE: DumpPanelBackgrounds — \"{name}\" не найден прямым ребёнком.");
+                    continue;
+                }
+
+                var comps = t.GetComponents<Component>().Select(c => c == null ? "null" : c.GetType().Name);
+                Plugin.Logger.LogInfo($"TailorTrader PROBE:   \"{name}\" компоненты=[{string.Join(", ", comps)}]");
+
+                // И у его прямых детей — вдруг фон висит на дочернем объекте (обычное дело для
+                // "Panel/Background" паттерна).
+                for (int i = 0; i < t.childCount; i++)
+                {
+                    var child = t.GetChild(i);
+                    var childComps = child.GetComponents<Component>().Select(c => c == null ? "null" : c.GetType().Name);
+                    Plugin.Logger.LogInfo($"TailorTrader PROBE:     ребёнок \"{name}/{child.name}\" компоненты=[{string.Join(", ", childComps)}]");
+                }
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpPanelBackgrounds упал: {e}");
+        }
+    }
 
     private static void WidenPlayerModelPreview(Transform viewRoot)
     {
