@@ -90,10 +90,54 @@ public static class ServicesTabPatch
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: PlayerModelView.Show() завершился — это та самая ВИДИМАЯ модель. Перебираю рендереры внутри неё...");
             DumpVisibleModelRenderers(playerModelView.transform);
+
+            // Нашли настоящий шлем: обычный (не skinned) MeshRenderer "item_equipment_helmet_crye_airframe_LOD0/1"
+            // со своим материалом — отдельно от головы персонажа. Красим его в тестовую текстуру cyber.png,
+            // чтобы проверить весь путь целиком именно на видимом превью в "Услугах".
+            ApplyTestHelmetTexture(playerModelView.transform);
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
+        }
+    }
+
+    private static void ApplyTestHelmetTexture(Transform root)
+    {
+        try
+        {
+            var tex = TextureUtil.LoadPng("stickers", "airframe", "cyber.png");
+            if (tex == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — тестовая текстура не загрузилась.");
+                return;
+            }
+
+            var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            int applied = 0;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+                // Только сама "скорлупа" шлема — не рельсы/липучку (rail_shroud/velcro), у них свои
+                // материалы и это отдельная проба, не весь комплект сразу.
+                if (!r.gameObject.name.StartsWith("item_equipment_helmet_crye_airframe_LOD")) continue;
+
+                var mat = r.material; // своя копия материала, не трогаем других
+                mat.mainTexture = tex;
+                applied++;
+
+                Plugin.Logger.LogInfo($"TailorTrader PROBE: текстура применена на шлем, GameObject=\"{r.gameObject.name}\"");
+            }
+
+            if (applied == 0)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — ни один рендерер шлема не найден.");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: ApplyTestHelmetTexture упал: {e}");
         }
     }
 
