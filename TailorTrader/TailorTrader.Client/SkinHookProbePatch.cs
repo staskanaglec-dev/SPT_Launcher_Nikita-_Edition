@@ -31,11 +31,12 @@ public static class SkinHookProbePatch
         if (!IsRealType(__instance, "HeadSkin")) return;
         Log("HeadSkin", __instance.SkinnedMeshRenderer);
 
-        // ПРОБА (первый реальный рескин, по просьбе Стасяна — "давай попробуем сначала его"):
-        // при каждой смене шлема насильно красим его в тестовую текстуру cyber.png из
-        // stickers/airframe. Это проверка самого механизма "файл PNG -> Texture2D -> материал
-        // на реальном SkinnedMeshRenderer", без какого-либо UI/покупки — та ещё не готова.
-        TryApplyTestTexture(__instance.SkinnedMeshRenderer);
+        // ВАЖНОЕ ОТКРЫТИЕ: HeadSkinData.Base/FaceCover оказались типа Mesh, а не Texture2D/Material —
+        // у игры это система подмены ГЕОМЕТРИИ (голова+шлем склеены в один skinned-mesh ради правильной
+        // деформации по скелету шеи/головы), а не текстур. Поэтому renderer.material (один) взял
+        // материал ЛИЦА/ГОЛОВЫ — первый сабмеш, не шлема. Сначала разбираемся, из скольких материалов
+        // состоит этот рендерер и как они называются, прежде чем красить что-либо вслепую.
+        DumpMaterials("HeadSkin", __instance.SkinnedMeshRenderer, __instance.Data);
     }
 
     [HarmonyPatch(typeof(TorsoSkin), nameof(TorsoSkin.ApplySkin))]
@@ -68,6 +69,40 @@ public static class SkinHookProbePatch
         {
             Plugin.Logger.LogWarning($"TailorTrader PROBE: IsRealType упал: {e.Message}");
             return false;
+        }
+    }
+
+    private static void DumpMaterials(string label, SkinnedMeshRenderer renderer, HeadSkinData data)
+    {
+        if (renderer == null)
+        {
+            Plugin.Logger.LogWarning($"TailorTrader PROBE: DumpMaterials({label}) — renderer == null");
+            return;
+        }
+
+        try
+        {
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: [{label}] Data.Base={(data?.Base != null ? data.Base.name : "null")} Data.FaceCover={(data?.FaceCover != null ? data.FaceCover.name : "null")}");
+
+            var mesh = renderer.sharedMesh;
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: [{label}] sharedMesh=\"{(mesh != null ? mesh.name : "null")}\" subMeshCount={(mesh != null ? mesh.subMeshCount : -1)}");
+
+            var mats = renderer.sharedMaterials;
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: [{label}] sharedMaterials.Length={mats.Length}");
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i];
+                string texName = "null";
+                try { texName = m != null && m.mainTexture != null ? m.mainTexture.name : "null"; } catch { }
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [{label}]   material[{i}] name=\"{(m != null ? m.name : "null")}\" shader=\"{(m != null ? m.shader.name : "null")}\" mainTexture=\"{texName}\"");
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpMaterials({label}) упал: {e}");
         }
     }
 
