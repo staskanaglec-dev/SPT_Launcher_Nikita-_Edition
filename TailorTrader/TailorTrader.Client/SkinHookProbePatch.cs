@@ -12,16 +12,15 @@ namespace TailorTrader.Client;
 // писать боевую логику поверх SkinnedMeshRenderer.
 public static class SkinHookProbePatch
 {
-    [HarmonyPatch(typeof(VestSkin), nameof(VestSkin.ApplySkin))]
-    [HarmonyPostfix]
-    public static void VestSkin_ApplySkin_Postfix(VestSkin __instance)
+    // VestSkin/HeadSkin/BackpackSkin сами ApplySkin() не объявляют — патчится закрытый generic-метод
+    // на CustomSkin<T> (см. Plugin.cs), поэтому __instance здесь должен быть типа CustomSkin<T>,
+    // а не подкласса — иначе Harmony не может сопоставить параметр с патченным методом.
+    public static void VestSkin_ApplySkin_Postfix(CustomSkin<VestSkinData> __instance)
     {
         Log("VestSkin", __instance.SkinnedMeshRenderer);
     }
 
-    [HarmonyPatch(typeof(HeadSkin), nameof(HeadSkin.ApplySkin))]
-    [HarmonyPostfix]
-    public static void HeadSkin_ApplySkin_Postfix(HeadSkin __instance)
+    public static void HeadSkin_ApplySkin_Postfix(CustomSkin<HeadSkinData> __instance)
     {
         Log("HeadSkin", __instance.SkinnedMeshRenderer);
     }
@@ -33,9 +32,7 @@ public static class SkinHookProbePatch
         Log("TorsoSkin", __instance.SkinnedMeshRenderer);
     }
 
-    [HarmonyPatch(typeof(BackpackSkin), nameof(BackpackSkin.ApplySkin))]
-    [HarmonyPostfix]
-    public static void BackpackSkin_ApplySkin_Postfix(BackpackSkin __instance)
+    public static void BackpackSkin_ApplySkin_Postfix(CustomSkin<BackpackSkinData> __instance)
     {
         Log("BackpackSkin", __instance.SkinnedMeshRenderer);
     }

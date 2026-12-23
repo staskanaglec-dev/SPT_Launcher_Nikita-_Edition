@@ -91,14 +91,19 @@ public class Plugin : BasePlugin
             AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.CheckAvailable)),
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.CheckAvailable_Postfix)));
 
+        // VestSkin/HeadSkin/BackpackSkin сами ApplySkin() не объявляют — он унаследован как есть
+        // от обобщённого CustomSkin<T> (подтверждено логом: "Patch the declared method ...
+        // CustomSkin<VestSkinData>::ApplySkin() instead"), поэтому патчим именно закрытый
+        // generic-метод на CustomSkin<T>, а не на самом подклассе. TorsoSkin — исключение,
+        // у него есть собственный override, поэтому его патчим как раньше.
         SafePatch(
-            "VestSkin.ApplySkin",
-            AccessTools.Method(typeof(EFT.Visual.VestSkin), nameof(EFT.Visual.VestSkin.ApplySkin)),
+            "CustomSkin<VestSkinData>.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.CustomSkin<EFT.Visual.VestSkinData>), "ApplySkin"),
             new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.VestSkin_ApplySkin_Postfix)));
 
         SafePatch(
-            "HeadSkin.ApplySkin",
-            AccessTools.Method(typeof(EFT.Visual.HeadSkin), nameof(EFT.Visual.HeadSkin.ApplySkin)),
+            "CustomSkin<HeadSkinData>.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.CustomSkin<EFT.Visual.HeadSkinData>), "ApplySkin"),
             new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.HeadSkin_ApplySkin_Postfix)));
 
         SafePatch(
@@ -107,8 +112,8 @@ public class Plugin : BasePlugin
             new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.TorsoSkin_ApplySkin_Postfix)));
 
         SafePatch(
-            "BackpackSkin.ApplySkin",
-            AccessTools.Method(typeof(EFT.Visual.BackpackSkin), nameof(EFT.Visual.BackpackSkin.ApplySkin)),
+            "CustomSkin<BackpackSkinData>.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.CustomSkin<EFT.Visual.BackpackSkinData>), "ApplySkin"),
             new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.BackpackSkin_ApplySkin_Postfix)));
 
         Logger.LogInfo("TailorTrader.Client: Load() done.");
