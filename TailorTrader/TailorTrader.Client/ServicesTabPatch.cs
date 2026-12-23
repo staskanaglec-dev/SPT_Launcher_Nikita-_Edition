@@ -443,7 +443,10 @@ public static class ServicesTabPatch
                     if (cam != null)
                     {
                         _otherTraderShiftOriginalPos = cam.transform.position;
-                        cam.transform.position += cam.transform.right * OtherTraderRightShift;
+                        // ВРЕМЕННО ОТКЛЮЧЕНО: проверяем, не сам ли этот сдвиг камеры ломает
+                        // клики/скролл у других торговцев (подозрение Стасяна подтвердилось —
+                        // без всего мода клики работают, значит ломаем именно МЫ чем-то глобальным).
+                        // cam.transform.position += cam.transform.right * OtherTraderRightShift;
                         _otherTraderShiftApplied = true;
                         Plugin.Logger.LogInfo(
                             $"TailorTrader PROBE: сдвинули камеру для торговца (id={trader.Id}) вправо на {OtherTraderRightShift}, чтобы модель на экране ушла влево. Было pos={_otherTraderShiftOriginalPos}, стало pos={cam.transform.position}");
