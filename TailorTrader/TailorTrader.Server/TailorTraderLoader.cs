@@ -49,6 +49,14 @@ public class TailorTraderLoader(
             Assort = assort,
             Dialogue = dialogue,
             QuestAssort = questAssort,
+            // ВАЖНО: без этого поля (даже пустого списка) CustomizationController.GetTraderSuits()
+            // получает suits == null, из-за чего matchingSuits остаётся null и сервер бросает
+            // исключение (видно в логе клиента как "Data Processing Error" на запросе
+            // /client/trading/customization/<id>/all/offers — сервер отвечает 200 с ПУСТЫМ телом,
+            // клиент не может это распарсить и бесконечно ретраит запрос с нарастающей задержкой).
+            // Пустой список — валидный ответ "у трейдера пока нет расцветок одежды через
+            // стандартный магазин кастомизации" (наши скины продаются через свою отдельную систему).
+            Suits = new List<Suit>(),
         };
 
         // Аватар трейдера. Клиент запрашивает его по пути из base.json -> "avatar" (с расширением .png),
