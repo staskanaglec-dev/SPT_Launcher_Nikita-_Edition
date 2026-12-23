@@ -1,3 +1,4 @@
+using System.Linq;
 using EFT;
 using EFT.Achievements;
 using EFT.HealthSystem;
@@ -6,6 +7,7 @@ using EFT.Quests;
 using EFT.Trading;
 using EFT.UI;
 using HarmonyLib;
+using UnityEngine;
 
 namespace TailorTrader.Client;
 
@@ -86,6 +88,45 @@ public static class ServicesTabPatch
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
+        }
+    }
+
+    // ДИАГНОСТИКА: ServicesDictionary/GetEligibleServices в ETraderServiceType — закрытый список ровно
+    // из 8 игровых механик (ExUsecLoyalty/ZryachiyAid/.../StoryCardBarter), к "тактической одежде"
+    // отношения не имеющий (см. переписку — ранее так же выяснили про TraderServiceType). Значит
+    // TacticalClothingView.CheckAvailable/Show не вызываются вообще не из-за customization_seller,
+    // а потому что конкретный объект TacticalClothingView либо не существует в сцене для нашего
+    // трейдера, либо экран его просто не перебирает. Проверяем, есть ли он в сцене ВООБЩЕ (активный
+    // или нет) в момент открытия "Услуги" у Маши — чтобы понять, с чем вообще работать дальше.
+    [HarmonyPatch(typeof(ServicesScreen), nameof(ServicesScreen.Show))]
+    [HarmonyPostfix]
+    public static void ServicesScreenShow_Postfix(ServicesScreen __instance, Trader trader)
+    {
+        if (trader == null || trader.Id != Plugin.TailorTraderId)
+        {
+            return;
+        }
+
+        try
+        {
+            var found = UnityEngine.Object.FindObjectsOfType<TacticalClothingView>(true);
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: ServicesScreen.Show для Маши — TacticalClothingView в сцене: {found.Length}");
+
+            for (int i = 0; i < found.Length; i++)
+            {
+                var v = found[i];
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   [{i}] GameObject=\"{v.gameObject.name}\" activeSelf={v.gameObject.activeSelf} activeInHierarchy={v.gameObject.activeInHierarchy} parent={(v.transform.parent != null ? v.transform.parent.name : "null")}");
+            }
+
+            var currentView = __instance._currentServiceView;
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: ServicesScreen._currentServiceView = {(currentView != null ? currentView.GetType().Name : "null")}");
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: ServicesScreenShow_Postfix упал: {e}");
         }
     }
 }

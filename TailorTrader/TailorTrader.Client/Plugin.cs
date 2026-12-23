@@ -96,6 +96,11 @@ public class Plugin : BasePlugin
             AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.Show)),
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.Show_Postfix)));
 
+        SafePatch(
+            "ServicesScreen.Show",
+            AccessTools.Method(typeof(EFT.UI.ServicesScreen), nameof(EFT.UI.ServicesScreen.Show)),
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ServicesScreenShow_Postfix)));
+
         // VestSkin/HeadSkin/BackpackSkin сами ApplySkin() не объявляют — он унаследован как есть
         // от обобщённого CustomSkin<T> (подтверждено логом: "Patch the declared method ...
         // CustomSkin<VestSkinData>::ApplySkin() instead"), поэтому патчим именно закрытый
