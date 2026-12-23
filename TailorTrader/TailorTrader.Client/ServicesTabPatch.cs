@@ -1,0 +1,33 @@
+using EFT.Trading;
+using EFT.UI;
+using HarmonyLib;
+
+namespace TailorTrader.Client;
+
+// Этап 1 ("проверка проводки"): заставляем родной экран "Тактическая одежда" (TacticalClothingView,
+// EFT.UI, см. переписку — это один из нескольких готовых ServiceView-компонентов на ServicesScreen)
+// считать себя доступным для Маши, чтобы вкладка "УСЛУГИ" у неё вообще стала активной и открывалась.
+// Сам экран пока остаётся ВАНИЛЬНЫМ (покажет реальную "тактическую одежду" — рубашки/штаны), это
+// ожидаемо и неправильно для итоговой фичи, это лишь проверка, что хук доходит до нужного места.
+// Следующий шаг (после подтверждения, что вкладка реально появилась) — патчи на GetOffers/BuyOffer/
+// EquipItem/UpdateCustomization, которые подменят источник данных на наши рескины и применение —
+// на CustomSkin<T>.ApplySkin() (см. SkinHookProbePatch.cs) вместо подмены тела персонажа.
+public static class ServicesTabPatch
+{
+    [HarmonyPatch(typeof(TacticalClothingView), nameof(TacticalClothingView.CheckAvailable))]
+    [HarmonyPostfix]
+    public static void CheckAvailable_Postfix(Trader trader, ref bool __result)
+    {
+        if (trader == null)
+        {
+            return;
+        }
+
+        if (trader.Id == Plugin.TailorTraderId)
+        {
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: TacticalClothingView.CheckAvailable для Маши -> было {__result}, ставим true");
+            __result = true;
+        }
+    }
+}
