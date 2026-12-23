@@ -126,8 +126,16 @@ public static class ServicesTabPatch
     // провалиться сквозь меш персонажа.
     private static Camera _previewCamera;
     private static float _previewCameraOriginalFov;
+    private static Vector3 _previewCameraOriginalLocalPos;
     private const float MinFov = 8f; // максимальное приближение
     private const float FovZoomSpeed = 2.5f;
+
+    // Стасян уточнил: приближать нужно к ВЕРХНЕЙ части фигуры (голова/броник/шлем) — штаны не трогаем.
+    // Простое сужение fov крутит камеру вокруг её исходной оптической оси, а та целится примерно
+    // в пояс (родной кадр — вся фигура целиком, значит центр кадра — где-то на поясе/бёдрах).
+    // Поэтому вместе с сужением fov дополнительно поднимаем камеру по мировому "вверх" —
+    // чем сильнее зум, тем выше точка, на которую целится центр кадра.
+    private const float UpOffsetAtMaxZoom = 0.35f;
 
     private static Camera FindPreviewCamera()
     {
@@ -163,8 +171,9 @@ public static class ServicesTabPatch
                 if (_previewCamera != null)
                 {
                     _previewCameraOriginalFov = _previewCamera.fieldOfView;
+                    _previewCameraOriginalLocalPos = _previewCamera.transform.localPosition;
                     Plugin.Logger.LogInfo(
-                        $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}");
+                        $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}");
                 }
             }
 
@@ -186,6 +195,14 @@ public static class ServicesTabPatch
                 MinFov,
                 _previewCameraOriginalFov);
             _previewCamera.fieldOfView = newFov;
+
+            // 0 — полностью отдалено (родной кадр, вся фигура), 1 — максимально приближено.
+            // Поднимаем камеру по мировому Y пропорционально этому, чтобы в кадре оказался
+            // верх тела (голова/броник), а не пояс/штаны.
+            float zoomT = Mathf.InverseLerp(_previewCameraOriginalFov, MinFov, newFov);
+            var pos = _previewCameraOriginalLocalPos;
+            pos.y += zoomT * UpOffsetAtMaxZoom;
+            _previewCamera.transform.localPosition = pos;
         }
         catch (System.Exception e)
         {
@@ -204,6 +221,7 @@ public static class ServicesTabPatch
             if (_previewCamera != null)
             {
                 _previewCamera.fieldOfView = _previewCameraOriginalFov;
+                _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
             }
         }
         catch (System.Exception e)
