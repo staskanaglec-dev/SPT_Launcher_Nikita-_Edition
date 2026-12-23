@@ -98,9 +98,10 @@ public static class ServicesTabPatch
 
             // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
             // Зума в этом экране у игры вообще нет (ни на _rotator, ни на PlayerModelView) — крутилка
-            // "LMB [лупа]" относится к старой логике примерки шмоток, нам не подходит. Добавляем свой
-            // зум скроллом через масштаб модели (Update_Postfix ниже), сбрасываем масштаб на старте.
-            _currentZoomScale = 1f;
+            // "LMB [лупа]" относится к старой логике примерки шмоток, нам не подходит. Первая попытка
+            // (масштаб модели) визуально ломалась (раздувание/обрезка) — отключена, ищем настоящую
+            // камеру превью через DumpCameras (Update_Postfix ниже), сбрасываем флаг на старте.
+            _camerasDumped = false;
 
             // Убираем кнопку "раздеть" ("__fullyEquipped" toggle) — Стасян считает, что она тут не нужна,
             // показываем только полностью экипированного бойца. Сам toggle — часть UI-кнопки где-то в
@@ -117,10 +118,45 @@ public static class ServicesTabPatch
 
     // Зум по колесу мыши, пока курсор над превью модели. Своя реализация через масштаб модели —
     // родного зума в этом экране у игры нет вообще (ни на _rotator/XCoordRotation, ни на PlayerModelView).
-    private static float _currentZoomScale = 1f;
-    private const float MinZoomScale = 0.6f;
-    private const float MaxZoomScale = 2.2f;
-    private const float ZoomSpeed = 0.15f;
+    // ПЕРВАЯ ПОПЫТКА (масштаб модели) оказалась НЕРАБОЧЕЙ по сути: масштаб тянется от своего же
+    // transform.position (это точка у ног), поэтому модель при увеличении "раздувается" вверх
+    // и вбок и обрезается рамкой превью — визуально выглядит как сломанный зум. Это подтвердил
+    // Стасян скриншотами: персонаж именно раздувается/обрезается, а не нормально приближается.
+    // Правильный зум — двигать саму камеру превью (dolly) или её FOV, а не тянуть меш.
+    // Сначала нужно найти эту камеру в сцене — TacticalClothingView.Show() о ней вообще не
+    // знает (среди полей класса её нет, значит это отдельный объект). Ищем все живые Camera
+    // в сцене и логируем, чтобы по имени/настройкам (RenderTexture, culling mask, позиция
+    // относительно модели) опознать нужную — раньше гадать нельзя.
+    private static bool _camerasDumped;
+
+    private static void DumpCameras(Transform playerModelRoot)
+    {
+        try
+        {
+            var cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: Camera в сцене: {cameras.Length}");
+            for (int i = 0; i < cameras.Length; i++)
+            {
+                var cam = cameras[i];
+                if (cam == null) continue;
+
+                string rt = cam.targetTexture != null ? cam.targetTexture.name : "null";
+                var pos = cam.transform.position;
+                float distToModel = playerModelRoot != null
+                    ? Vector3.Distance(pos, playerModelRoot.position)
+                    : -1f;
+
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   Camera[{i}] GameObject=\"{cam.gameObject.name}\" enabled={cam.enabled} activeInHierarchy={cam.gameObject.activeInHierarchy} " +
+                    $"orthographic={cam.orthographic} fov={cam.fieldOfView} nearClip={cam.nearClipPlane} cullingMask={cam.cullingMask} " +
+                    $"targetTexture={rt} pos={pos} distToModel={distToModel}");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpCameras упал: {e}");
+        }
+    }
 
     [HarmonyPatch(typeof(TacticalClothingView), "Update")]
     [HarmonyPostfix]
@@ -134,25 +170,22 @@ public static class ServicesTabPatch
 
         try
         {
-            if (!__instance._isOverPlayerModel)
-            {
-                return;
-            }
-
-            float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Approximately(scroll, 0f))
-            {
-                return;
-            }
-
             var playerModelView = __instance._playerModelView;
             if (playerModelView == null)
             {
                 return;
             }
 
-            _currentZoomScale = Mathf.Clamp(_currentZoomScale + scroll * ZoomSpeed, MinZoomScale, MaxZoomScale);
-            playerModelView.transform.localScale = Vector3.one * _currentZoomScale;
+            // Разовый дамп камер сцены при первом наведении на модель после открытия экрана —
+            // не спамим в лог каждый кадр, достаточно один раз, чтобы опознать камеру превью.
+            if (!_camerasDumped && __instance._isOverPlayerModel)
+            {
+                _camerasDumped = true;
+                DumpCameras(playerModelView.transform);
+            }
+
+            // Зум временно ОТКЛЮЧЁН (не трогаем масштаб/позицию модели) — пока не найдём
+            // настоящую камеру превью, любой "зум" через модель будет визуально ломаться.
         }
         catch (System.Exception e)
         {
