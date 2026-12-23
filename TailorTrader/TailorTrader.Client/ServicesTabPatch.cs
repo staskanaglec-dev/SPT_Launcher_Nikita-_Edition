@@ -14,6 +14,27 @@ namespace TailorTrader.Client;
 // на CustomSkin<T>.ApplySkin() (см. SkinHookProbePatch.cs) вместо подмены тела персонажа.
 public static class ServicesTabPatch
 {
+    // Похоже, именно этот метод решает, светится ли сама кнопка "УСЛУГИ" в принципе —
+    // клиент (эта конкретная сборка SPTushonka/BLEEDINGEDGE) ни разу не запросил
+    // /singleplayer/moddedTraders за две сессии, т.е. про CustomizationSeller=true у
+    // МОДОВЫХ трейдеров он, похоже, вообще не узнаёт тем путём, каким положено по SDK.
+    [HarmonyPatch(typeof(ServicesScreen), nameof(ServicesScreen.CheckAvailableServices))]
+    [HarmonyPostfix]
+    public static void CheckAvailableServices_Postfix(Trader trader, ref bool __result)
+    {
+        if (trader == null)
+        {
+            return;
+        }
+
+        if (trader.Id == Plugin.TailorTraderId)
+        {
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: ServicesScreen.CheckAvailableServices для Маши -> было {__result}, ставим true");
+            __result = true;
+        }
+    }
+
     [HarmonyPatch(typeof(TacticalClothingView), nameof(TacticalClothingView.CheckAvailable))]
     [HarmonyPostfix]
     public static void CheckAvailable_Postfix(Trader trader, ref bool __result)
