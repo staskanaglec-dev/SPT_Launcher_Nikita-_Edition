@@ -54,22 +54,62 @@ public class Plugin : BasePlugin
         }
 
         var harmony = new Harmony("com.stas.tailortrader.client");
-        try
+
+        // ВЫЯСНИЛИ: PatchAll() (автосканирование по атрибутам [HarmonyPatch(typeof(...))])
+        // с IL2CPP-типами в этой сборке BepInEx/HarmonyX ничего не находит и не патчит —
+        // ни одной ошибки, ни одного патча (видно по диагностике asm.GetTypes() выше: типы
+        // нашлись, но PatchAll дальше просто ничего не делал). Известная засада этой связки —
+        // атрибуты, ссылающиеся на IL2CPP-типы, не всегда корректно читаются при автосканировании.
+        // Поэтому патчим вручную, через AccessTools/Patch() — тот же typeof(), но не как
+        // аргумент атрибута, а обычный код, резолвится надёжно.
+        void SafePatch(string label, System.Reflection.MethodInfo original, HarmonyMethod postfix)
         {
-            // ВАЖНО: PatchAll() без аргумента полагается на Assembly.GetCallingAssembly(),
-            // а в BepInEx/IL2CppInterop это не всегда резолвится в саму сборку плагина —
-            // поэтому указываем сборку явно.
-            harmony.PatchAll(asm);
-            var patchedMethods = harmony.GetPatchedMethods();
-            foreach (var m in patchedMethods)
+            try
             {
-                Logger.LogInfo($"TailorTrader: запатчен метод {m.DeclaringType?.FullName}.{m.Name}");
+                if (original == null)
+                {
+                    Logger.LogError($"TailorTrader: не нашли метод для патча \"{label}\" (AccessTools вернул null).");
+                    return;
+                }
+
+                harmony.Patch(original, postfix: postfix);
+                Logger.LogInfo($"TailorTrader: запатчен метод {label}");
+            }
+            catch (System.Exception e)
+            {
+                Logger.LogError($"TailorTrader: не удалось запатчить \"{label}\": {e}");
             }
         }
-        catch (System.Exception e)
-        {
-            Logger.LogError($"TailorTrader: PatchAll() упал с исключением: {e}");
-        }
+
+        SafePatch(
+            "ServicesScreen.CheckAvailableServices",
+            AccessTools.Method(typeof(EFT.UI.ServicesScreen), nameof(EFT.UI.ServicesScreen.CheckAvailableServices)),
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.CheckAvailableServices_Postfix)));
+
+        SafePatch(
+            "TacticalClothingView.CheckAvailable",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.CheckAvailable)),
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.CheckAvailable_Postfix)));
+
+        SafePatch(
+            "VestSkin.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.VestSkin), nameof(EFT.Visual.VestSkin.ApplySkin)),
+            new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.VestSkin_ApplySkin_Postfix)));
+
+        SafePatch(
+            "HeadSkin.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.HeadSkin), nameof(EFT.Visual.HeadSkin.ApplySkin)),
+            new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.HeadSkin_ApplySkin_Postfix)));
+
+        SafePatch(
+            "TorsoSkin.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.TorsoSkin), nameof(EFT.Visual.TorsoSkin.ApplySkin)),
+            new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.TorsoSkin_ApplySkin_Postfix)));
+
+        SafePatch(
+            "BackpackSkin.ApplySkin",
+            AccessTools.Method(typeof(EFT.Visual.BackpackSkin), nameof(EFT.Visual.BackpackSkin.ApplySkin)),
+            new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.BackpackSkin_ApplySkin_Postfix)));
 
         Logger.LogInfo("TailorTrader.Client: Load() done.");
     }
