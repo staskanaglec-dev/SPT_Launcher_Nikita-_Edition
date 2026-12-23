@@ -151,7 +151,14 @@ public static class ServicesTabPatch
     private static RectTransform _previewRect;
     private static Vector2 _previewRectOriginalAnchorMax;
     private static int _previewRectOriginalSiblingIndex;
-    private const float WidenedAnchorMaxX = 0.65f; // было 0.35 — расширяем почти до середины экрана
+    // "Preview" (сосед[1] из дампа, sizeDelta=100x100) — отдельная панель/рамка-фон позади RawImage,
+    // её тоже надо расширить, иначе будет видна старая узкая граница вокруг модели (подтвердил Стасян).
+    private static RectTransform _previewFrameRect;
+    private static Vector2 _previewFrameRectOriginalAnchorMax;
+    // Стасян отметил скриншотом: и "Низ" справа, и наше предыдущее 0.65 всё ещё зажимали модель —
+    // раз обе колонки товаров (Верх/Низ) сейчас пустые, занимаем почти всё доступное место справа
+    // (левую панель со списком услуг трейдера НЕ трогаем — она общая для всех торговцев).
+    private const float WidenedAnchorMaxX = 0.97f; // было 0.35
 
     private static void WidenPlayerModelPreview(Transform viewRoot)
     {
@@ -178,6 +185,24 @@ public static class ServicesTabPatch
 
             Plugin.Logger.LogInfo(
                 $"TailorTrader PROBE: PlayerModelPreview расширен: anchorMax.x {_previewRectOriginalAnchorMax.x} -> {newAnchorMax.x}, поднят в конец порядка отрисовки.");
+
+            var frame = viewRoot.Find("Preview") as RectTransform;
+            if (frame != null)
+            {
+                _previewFrameRect = frame;
+                _previewFrameRectOriginalAnchorMax = frame.anchorMax;
+
+                var frameAnchorMax = frame.anchorMax;
+                frameAnchorMax.x = WidenedAnchorMaxX;
+                frame.anchorMax = frameAnchorMax;
+
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: панель-рамка \"Preview\" тоже расширена: anchorMax.x {_previewFrameRectOriginalAnchorMax.x} -> {frameAnchorMax.x}");
+            }
+            else
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: WidenPlayerModelPreview — панель \"Preview\" не найдена прямым ребёнком.");
+            }
         }
         catch (System.Exception e)
         {
@@ -345,6 +370,13 @@ public static class ServicesTabPatch
                 _previewRect.anchorMax = anchorMax;
                 _previewRect.SetSiblingIndex(_previewRectOriginalSiblingIndex);
             }
+
+            if (_previewFrameRect != null)
+            {
+                var frameAnchorMax = _previewFrameRect.anchorMax;
+                frameAnchorMax.x = _previewFrameRectOriginalAnchorMax.x;
+                _previewFrameRect.anchorMax = frameAnchorMax;
+            }
         }
         catch (System.Exception e)
         {
@@ -354,6 +386,7 @@ public static class ServicesTabPatch
         {
             _previewCamera = null;
             _previewRect = null;
+            _previewFrameRect = null;
         }
     }
 
