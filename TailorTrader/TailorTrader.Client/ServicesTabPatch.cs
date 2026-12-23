@@ -128,15 +128,19 @@ public static class ServicesTabPatch
     private static Camera _previewCamera;
     private static float _previewCameraOriginalFov;
     private static Vector3 _previewCameraOriginalLocalPos;
+    private static Quaternion _previewCameraOriginalLocalRot;
     private const float MinFov = 8f; // максимальное приближение
     private const float FovZoomSpeed = 2.5f;
 
     // Стасян уточнил: приближать нужно к ВЕРХНЕЙ части фигуры (голова/броник/шлем) — штаны не трогаем.
-    // Простое сужение fov крутит камеру вокруг её исходной оптической оси, а та целится примерно
-    // в пояс (родной кадр — вся фигура целиком, значит центр кадра — где-то на поясе/бёдрах).
-    // Поэтому вместе с сужением fov дополнительно поднимаем камеру по мировому "вверх" —
-    // чем сильнее зум, тем выше точка, на которую целится центр кадра.
-    private const float UpOffsetAtMaxZoom = 0.35f;
+    // ПЕРВАЯ ПОПЫТКА (линейный сдвиг камеры по Y пропорционально зуму) оказалась НЕНАДЁЖНОЙ:
+    // на таком коротком расстоянии до модели (~0.5) сужение fov само по себе резко увеличивает
+    // чувствительность картинки к позиции камеры — один и тот же сдвиг по Y даёт разный результат
+    // на разных уровнях зума (линейно росший по Y сдвиг под конец "проскакивал" мимо груди к коленям).
+    // Правильный способ — не двигать позицию, а ПОВОРАЧИВАТЬ камеру точно на мировую точку (центр
+    // шлема, см. ApplyTestHelmetTexture/_helmetRendererForAim), плавно смешивая с исходным поворотом.
+    // Так прицел всегда геометрически верный на любом уровне зума, а не подобран на глаз.
+    private static MeshRenderer _helmetRendererForAim;
 
     private static Camera FindPreviewCamera()
     {
@@ -173,6 +177,7 @@ public static class ServicesTabPatch
                 {
                     _previewCameraOriginalFov = _previewCamera.fieldOfView;
                     _previewCameraOriginalLocalPos = _previewCamera.transform.localPosition;
+                    _previewCameraOriginalLocalRot = _previewCamera.transform.localRotation;
                     Plugin.Logger.LogInfo(
                         $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}");
                 }
@@ -197,16 +202,27 @@ public static class ServicesTabPatch
                 _previewCameraOriginalFov);
             _previewCamera.fieldOfView = newFov;
 
-            // 0 — полностью отдалено (родной кадр, вся фигура), 1 — максимально приближено.
-            // Поднимаем камеру по мировому Y пропорционально этому, чтобы в кадре оказался
-            // верх тела (голова/броник), а не пояс/штаны.
+            // 0 — полностью отдалено (родной кадр, вся фигура, исходный поворот камеры),
+            // 1 — максимально приближено (камера смотрит точно на центр шлема). Позицию камеры
+            // НЕ трогаем вообще — только поворот, плавно смешанный между "как было" и "на шлем".
             float zoomT = Mathf.InverseLerp(_previewCameraOriginalFov, MinFov, newFov);
-            var pos = _previewCameraOriginalLocalPos;
-            // ВАЖНО: эмпирически знак оказался обратным — Стасян подтвердил, что "+" целится в пах
-            // (камера, судя по всему, смотрит под углом вниз, и подъём камеры при неизменном угле
-            // лишь опускает точку прицела на теле ниже). Поэтому здесь "-", а не "+".
-            pos.y -= zoomT * UpOffsetAtMaxZoom;
-            _previewCamera.transform.localPosition = pos;
+
+            if (_helmetRendererForAim != null)
+            {
+                Vector3 camPos = _previewCamera.transform.position;
+                // Чуть ниже самого верха шлема — чтобы в кадре был и верх брони/плечи, не только макушка.
+                Vector3 targetPoint = _helmetRendererForAim.bounds.center + Vector3.down * 0.12f;
+                Quaternion lookAtHelmet = Quaternion.LookRotation(
+                    (targetPoint - camPos).normalized,
+                    _previewCamera.transform.parent != null ? _previewCamera.transform.parent.up : Vector3.up);
+
+                _previewCamera.transform.rotation = Quaternion.Slerp(
+                    _previewCamera.transform.parent != null
+                        ? _previewCamera.transform.parent.rotation * _previewCameraOriginalLocalRot
+                        : _previewCameraOriginalLocalRot,
+                    lookAtHelmet,
+                    zoomT);
+            }
         }
         catch (System.Exception e)
         {
@@ -226,6 +242,7 @@ public static class ServicesTabPatch
             {
                 _previewCamera.fieldOfView = _previewCameraOriginalFov;
                 _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
+                _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
             }
         }
         catch (System.Exception e)
@@ -356,6 +373,13 @@ public static class ServicesTabPatch
                 var mat = r.material; // своя копия материала, не трогаем других
                 mat.mainTexture = tex;
                 applied++;
+
+                // Запоминаем рендерер шлема как ориентир для зума — его bounds.center даёт надёжную
+                // мировую точку "где голова", не зависящую от роста/позы персонажа.
+                if (r.gameObject.name.EndsWith("LOD0"))
+                {
+                    _helmetRendererForAim = r;
+                }
 
                 Plugin.Logger.LogInfo($"TailorTrader PROBE: текстура применена на шлем, GameObject=\"{r.gameObject.name}\"");
             }
