@@ -30,7 +30,10 @@ public class Plugin : BasePlugin
         var harmony = new Harmony("com.stas.tailortrader.client");
         try
         {
-            harmony.PatchAll();
+            // ВАЖНО: PatchAll() без аргумента полагается на Assembly.GetCallingAssembly(),
+            // а в BepInEx/IL2CppInterop это не всегда резолвится в саму сборку плагина —
+            // поэтому указываем сборку явно.
+            harmony.PatchAll(System.Reflection.Assembly.GetExecutingAssembly());
             var patchedMethods = harmony.GetPatchedMethods();
             foreach (var m in patchedMethods)
             {
