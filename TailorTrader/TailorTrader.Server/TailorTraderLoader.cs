@@ -25,7 +25,8 @@ public class TailorTraderLoader(
     ISptLogger<TailorTraderLoader> logger,
     TradersTable tradersTable,
     ImageRouter imageRouter,
-    ModHelper modHelper
+    ModHelper modHelper,
+    LocaleTable locales
 ) : IOnLoad
 {
     // Фиксированный ID — не менять между версиями мода, иначе игроки потеряют прогресс/репутацию у трейдера.
@@ -74,8 +75,44 @@ public class TailorTraderLoader(
             logger.Warning($"TailorTrader: не найден файл аватара ({avatarPath}) — трейдер будет без портрета.");
         }
 
+        AddLocaleEntries();
+
         logger.Info("TailorTrader: трейдер-портной зарегистрирован.");
 
         return Task.CompletedTask;
+    }
+
+    // ВАЖНО: всплывающая подсказка при наведении на иконку трейдера (Nickname/Location/Description)
+    // берётся НЕ из base.json, а отдельно из глобальной локализации по ключам "<id> Nickname",
+    // "<id> Location", "<id> Description" (подтверждено скриншотом Стасяна: без этих ключей клиент
+    // показывает подсказку буквально как "<id> Nickname" и т.п. — локализация не нашла перевод и
+    // вывела сам ключ как есть). base.json's "name"/"surname"/"location" — это отдельные поля,
+    // которые используются в ДРУГИХ местах UI (список трейдеров, экран торговли) и НЕ влияют на эту
+    // подсказку. locales.Global — лениво загружаемый словарь по языку (LazyLoad<T>) — мутировать
+    // напрямую нельзя (это пересчитывается заново при каждом обращении и не сохранится), поэтому
+    // регистрируем трансформер (тот же паттерн, что и CustomItemService.AddToLocaleDbs в самом ядре
+    // сервера), который добавляет наши три ключа при каждой фактической загрузке словаря для
+    // КАЖДОГО языка, какие есть у сервера — чтобы подсказка работала не только на русском.
+    private void AddLocaleEntries()
+    {
+        const string nickname = "Маша";
+        const string location = "Где-то на Таможне";
+        const string description = "Спекулянт при бутике дизайнерской брони. Подберёт стиль на любой вкус — были бы деньги и броня.";
+
+        foreach (var language in locales.Languages)
+        {
+            if (!locales.Global.TryGetValue(language.Key, out var lazyLoad))
+            {
+                continue;
+            }
+
+            lazyLoad.AddTransformer(localeData =>
+            {
+                localeData![$"{TailorTraderId} Nickname"] = nickname;
+                localeData[$"{TailorTraderId} Location"] = location;
+                localeData[$"{TailorTraderId} Description"] = description;
+                return localeData;
+            });
+        }
     }
 }
