@@ -97,6 +97,11 @@ public class Plugin : BasePlugin
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.Show_Postfix)));
 
         SafePatch(
+            "TacticalClothingView.Update",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), "Update"),
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.Update_Postfix)));
+
+        SafePatch(
             "ServicesScreen.Show",
             AccessTools.Method(typeof(EFT.UI.ServicesScreen), nameof(EFT.UI.ServicesScreen.Show)),
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ServicesScreenShow_Postfix)));

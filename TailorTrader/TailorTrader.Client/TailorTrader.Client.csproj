@@ -72,6 +72,16 @@
       <HintPath>$(BepInExInterop)UnityEngine.ImageConversionModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Input.mouseScrollDelta (зум колесом мыши) -->
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>$(BepInExInterop)UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- UnityEngine.UI.Toggle/Button (поиск кнопки "раздеть") -->
+    <Reference Include="UnityEngine.UI">
+      <HintPath>$(BepInExInterop)UnityEngine.UI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Нужна транзитивно: некоторые поля EFT.UI.* классов (например TacticalClothingView)
          унаследованы от SerializedMonoBehaviour из Odin Serializer. -->
     <Reference Include="Sirenix.Serialization">

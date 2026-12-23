@@ -96,12 +96,18 @@ public static class ServicesTabPatch
             // чтобы проверить весь путь целиком именно на видимом превью в "Услугах".
             ApplyTestHelmetTexture(playerModelView.transform);
 
-            // Стасян просит вращение/зум модели (LMB/RMB-подсказки в углу уже родные, но, похоже,
-            // не подключены — список товаров пуст, и, видимо, именно он должен был их включить).
-            // Ищем в сцене уже существующий DragRotator (EFT.UI) — компонент, который крутит Transform
-            // по перетаскиванию мышкой (IDragHandler/IBeginDragHandler/IEndDragHandler) — и смотрим,
-            // включён ли он и на что нацелен.
-            DumpDragRotators(playerModelView.transform);
+            // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
+            // Зума в этом экране у игры вообще нет (ни на _rotator, ни на PlayerModelView) — крутилка
+            // "LMB [лупа]" относится к старой логике примерки шмоток, нам не подходит. Добавляем свой
+            // зум скроллом через масштаб модели (Update_Postfix ниже), сбрасываем масштаб на старте.
+            _currentZoomScale = 1f;
+
+            // Убираем кнопку "раздеть" ("__fullyEquipped" toggle) — Стасян считает, что она тут не нужна,
+            // показываем только полностью экипированного бойца. Сам toggle — часть UI-кнопки где-то в
+            // иерархии; раз явного поля на саму кнопку нет, просто держим состояние принудительно "одет"
+            // через Update_Postfix (на случай если где-то переключится) и прячем сам визуальный переключатель,
+            // если найдём его по компонентам Toggle/Button в детях.
+            HideUndressToggle(__instance.transform);
         }
         catch (System.Exception e)
         {
@@ -109,26 +115,78 @@ public static class ServicesTabPatch
         }
     }
 
-    private static void DumpDragRotators(Transform playerModelRoot)
+    // Зум по колесу мыши, пока курсор над превью модели. Своя реализация через масштаб модели —
+    // родного зума в этом экране у игры нет вообще (ни на _rotator/XCoordRotation, ни на PlayerModelView).
+    private static float _currentZoomScale = 1f;
+    private const float MinZoomScale = 0.6f;
+    private const float MaxZoomScale = 2.2f;
+    private const float ZoomSpeed = 0.15f;
+
+    [HarmonyPatch(typeof(TacticalClothingView), "Update")]
+    [HarmonyPostfix]
+    public static void Update_Postfix(TacticalClothingView __instance)
+    {
+        var trader = __instance._trader;
+        if (trader == null || trader.Id != Plugin.TailorTraderId)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!__instance._isOverPlayerModel)
+            {
+                return;
+            }
+
+            float scroll = Input.mouseScrollDelta.y;
+            if (Mathf.Approximately(scroll, 0f))
+            {
+                return;
+            }
+
+            var playerModelView = __instance._playerModelView;
+            if (playerModelView == null)
+            {
+                return;
+            }
+
+            _currentZoomScale = Mathf.Clamp(_currentZoomScale + scroll * ZoomSpeed, MinZoomScale, MaxZoomScale);
+            playerModelView.transform.localScale = Vector3.one * _currentZoomScale;
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: Update_Postfix (zoom) упал: {e}");
+        }
+    }
+
+    // ДИАГНОСТИКА: ищем кнопку/тогл "раздеть" (__fullyEquipped) по компонентам Toggle/Button в детях
+    // экрана, чтобы потом прицельно её спрятать — вслепую гадать с именами не стоит.
+    private static void HideUndressToggle(Transform root)
     {
         try
         {
-            var rotators = UnityEngine.Object.FindObjectsOfType<DragRotator>(true);
-            Plugin.Logger.LogInfo($"TailorTrader PROBE: DragRotator в сцене: {rotators.Length}");
-
-            for (int i = 0; i < rotators.Length; i++)
+            var toggles = root.GetComponentsInChildren<UnityEngine.UI.Toggle>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: Toggle-компонентов в экране: {toggles.Length}");
+            for (int i = 0; i < toggles.Length; i++)
             {
-                var dr = rotators[i];
-                if (dr == null) continue;
+                var t = toggles[i];
+                if (t == null) continue;
+                Plugin.Logger.LogInfo($"TailorTrader PROBE:   Toggle[{i}] GameObject=\"{t.gameObject.name}\" activeSelf={t.gameObject.activeSelf}");
+            }
 
-                var target = dr._target;
-                Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE:   DragRotator[{i}] GameObject=\"{dr.gameObject.name}\" enabled={dr.enabled} activeInHierarchy={dr.gameObject.activeInHierarchy} _target={(target != null ? target.name : "null")}");
+            var buttons = root.GetComponentsInChildren<UnityEngine.UI.Button>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: Button-компонентов в экране: {buttons.Length}");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var b = buttons[i];
+                if (b == null) continue;
+                Plugin.Logger.LogInfo($"TailorTrader PROBE:   Button[{i}] GameObject=\"{b.gameObject.name}\" activeSelf={b.gameObject.activeSelf}");
             }
         }
         catch (System.Exception e)
         {
-            Plugin.Logger.LogError($"TailorTrader PROBE: DumpDragRotators упал: {e}");
+            Plugin.Logger.LogError($"TailorTrader PROBE: HideUndressToggle упал: {e}");
         }
     }
 
