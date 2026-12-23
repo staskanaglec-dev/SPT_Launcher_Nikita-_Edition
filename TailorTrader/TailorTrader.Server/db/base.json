@@ -23,7 +23,8 @@
     "currency_coefficient": 100,
     "price_rate": 1,
     "quality": 0,
-    "excluded_category": []
+    "excluded_category": [],
+    "excluded_id_list": []
   },
   "insurance": {
     "availability": false,

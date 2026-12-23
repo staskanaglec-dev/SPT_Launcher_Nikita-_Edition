@@ -7,6 +7,7 @@ using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Tables;
 using SPTarkov.Server.Core.Services.Image;
+using IoPath = System.IO.Path;
 
 namespace TailorTrader.Server;
 
@@ -34,11 +35,11 @@ public class TailorTraderLoader(
     {
         var modFolder = modHelper.GetAbsolutePathToModFolder();
 
-        var baseData = modHelper.GetJsonDataFromFile<TraderBase>(Path.Combine(modFolder, "db"), "base.json");
-        var assort = modHelper.GetJsonDataFromFile<TraderAssort>(Path.Combine(modFolder, "db"), "assort.json");
-        var dialogue = modHelper.GetJsonDataFromFile<Dictionary<string, List<string>?>>(Path.Combine(modFolder, "db"), "dialogue.json");
+        var baseData = modHelper.GetJsonDataFromFile<TraderBase>(IoPath.Combine(modFolder, "db"), "base.json");
+        var assort = modHelper.GetJsonDataFromFile<TraderAssort>(IoPath.Combine(modFolder, "db"), "assort.json");
+        var dialogue = modHelper.GetJsonDataFromFile<Dictionary<string, List<string>?>>(IoPath.Combine(modFolder, "db"), "dialogue.json");
         var questAssort = modHelper.GetJsonDataFromFile<Dictionary<string, Dictionary<MongoId, MongoId>>>(
-            Path.Combine(modFolder, "db"),
+            IoPath.Combine(modFolder, "db"),
             "questassort.json"
         );
 
@@ -51,7 +52,7 @@ public class TailorTraderLoader(
         };
 
         // Аватар трейдера. Клиент запрашивает его по этому же пути (см. base.json -> "avatar").
-        var avatarPath = Path.Combine(modFolder, "Resources", "tailor_avatar.jpg");
+        var avatarPath = IoPath.Combine(modFolder, "Resources", "tailor_avatar.jpg");
         if (File.Exists(avatarPath))
         {
             imageRouterService.AddRoute("/files/trader/avatar/tailor.jpg", avatarPath);
