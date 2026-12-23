@@ -14,12 +14,14 @@
   <!--
     Этот проект должен лежать внутри папки игры, рядом с остальными нашими модами,
     например: D:\Games\SPT-5.0-BE\ModDev\TailorTrader\TailorTrader.Server\TailorTrader.Server.csproj
-    Тогда GameDir по умолчанию (..\..\) указывает прямо на D:\Games\SPT-5.0-BE\.
+    Тогда GameDir по умолчанию (..\..\..\) указывает прямо на D:\Games\SPT-5.0-BE\
+    (TailorTrader.Server -> TailorTrader -> ModDev -> SPT-5.0-BE, три уровня вверх —
+    тут на один уровень глубже, чем у BossSense/NicknameIcon, из-за вложенной папки TailorTrader).
     Если положишь проект в другое место — передай свой путь:
     dotnet build -p:GameDir="D:\Games\SPT-5.0-BE\"  (обязательно с "\" на конце)
   -->
   <PropertyGroup>
-    <GameDir Condition="'$(GameDir)'==''">..\..\</GameDir>
+    <GameDir Condition="'$(GameDir)'==''">..\..\..\</GameDir>
     <SptRuntimeDir>$(GameDir)SPT_Runtime\</SptRuntimeDir>
   </PropertyGroup>
 
