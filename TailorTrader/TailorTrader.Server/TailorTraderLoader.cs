@@ -52,10 +52,10 @@ public class TailorTraderLoader(
         };
 
         // Аватар трейдера. Клиент запрашивает его по этому же пути (см. base.json -> "avatar").
-        var avatarPath = IoPath.Combine(modFolder, "Resources", "tailor_avatar.jpg");
+        var avatarPath = IoPath.Combine(modFolder, "Resources", "tailor_avatar.png");
         if (File.Exists(avatarPath))
         {
-            imageRouterService.AddRoute("/files/trader/avatar/tailor.jpg", avatarPath);
+            imageRouterService.AddRoute("/files/trader/avatar/tailor.png", avatarPath);
         }
         else
         {
