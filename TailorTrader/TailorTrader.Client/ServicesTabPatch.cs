@@ -370,11 +370,27 @@ public static class ServicesTabPatch
         return null;
     }
 
+    private static string _lastSeenTraderId = "<none>";
+
     [HarmonyPatch(typeof(TacticalClothingView), "Update")]
     [HarmonyPostfix]
     public static void Update_Postfix(TacticalClothingView __instance)
     {
         var trader = __instance._trader;
+
+        // ДИАГНОСТИКА: ShowOffers вообще не вызывается при клике по иконке торговца наверху
+        // (подтверждено логом — только CheckAvailable). Значит либо __instance._trader меняется
+        // через какой-то другой метод, которого мы ещё не нашли, либо не меняется сразу. Логируем
+        // КАЖДУЮ смену (не каждый кадр, чтобы не спамить), чтобы увидеть, когда именно (и меняется
+        // ли вообще) это поле при переключении торговца внутри уже открытого экрана.
+        string currentTraderId = trader?.Id ?? "<null>";
+        if (currentTraderId != _lastSeenTraderId)
+        {
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: __instance._trader сменился: \"{_lastSeenTraderId}\" -> \"{currentTraderId}\"");
+            _lastSeenTraderId = currentTraderId;
+        }
+
         if (trader == null || trader.Id != Plugin.TailorTraderId)
         {
             // ВАЖНО: это НЕ Маша. Show()/Close() тут не годятся как единственный момент отката —
