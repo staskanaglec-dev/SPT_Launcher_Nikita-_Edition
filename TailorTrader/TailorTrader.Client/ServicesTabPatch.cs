@@ -385,7 +385,25 @@ public static class ServicesTabPatch
             // здесь, сразу как только видим, что активный торговец — уже не Маша. Без этого
             // расширенный RawImage остаётся раскрытым и поднятым над списком товаров и перехватывает
             // клики по кнопкам покупки — именно это и сломало кнопки у другого торговца.
+            bool wasOnMasha = _previewCamera != null;
+            if (wasOnMasha)
+            {
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: уходим с Маши на торговца (id={trader?.Id}) — ДО отката: fov={_previewCamera.fieldOfView}, localPos={_previewCamera.transform.localPosition}, localRot={_previewCamera.transform.localRotation.eulerAngles}; кэш \"исходных\": fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}, localRot={_previewCameraOriginalLocalRot.eulerAngles}");
+            }
             RestoreCameraAndPanelWidenIfNeeded();
+            if (wasOnMasha)
+            {
+                var cam = FindPreviewCamera();
+                if (cam != null)
+                {
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: ...ПОСЛЕ отката: fov={cam.fieldOfView}, localPos={cam.transform.localPosition}, localRot={cam.transform.localRotation.eulerAngles}");
+                    // Заодно смотрим, в каком состоянии СЕЙЧАС сам RawImage/рамка — вдруг откат
+                    // anchorMax/siblingIndex тоже не до конца сработал.
+                    DumpPreviewRawImage(cam.targetTexture);
+                }
+            }
             _panelFixApplied = false;
             return;
         }
