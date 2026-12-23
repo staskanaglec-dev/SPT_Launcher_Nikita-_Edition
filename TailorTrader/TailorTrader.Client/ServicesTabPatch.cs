@@ -108,6 +108,7 @@ public static class ServicesTabPatch
             // через Update_Postfix (на случай если где-то переключится) и прячем сам визуальный переключатель,
             // если найдём его по компонентам Toggle/Button в детях.
             HideUndressToggle(__instance.transform);
+            DumpHeaderBarSiblings(__instance);
         }
         catch (System.Exception e)
         {
@@ -234,6 +235,44 @@ public static class ServicesTabPatch
         finally
         {
             _previewCamera = null;
+        }
+    }
+
+    // Поиск по ключевым словам среди 594 трансформов ничего не дал — значит кнопка названа
+    // непредсказуемо (как и сами BEAR/USEC-иконки, которые тоже вряд ли содержат "bear"/"usec"
+    // в имени GameObject-а). Она на том же ряду, что и _filterOffersDropdown (видно по скриншотам —
+    // обе иконки и дропдаун "Все" в одном горизонтальном ряду в правом верхнем углу списка).
+    // Берём родителя дропдауна и выводим ВСЕХ его прямых детей с компонентами — так опознаем точно.
+    private static void DumpHeaderBarSiblings(TacticalClothingView instance)
+    {
+        try
+        {
+            var dropdown = instance._filterOffersDropdown;
+            if (dropdown == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: DumpHeaderBarSiblings — _filterOffersDropdown == null");
+                return;
+            }
+
+            var parent = dropdown.transform.parent;
+            if (parent == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: DumpHeaderBarSiblings — у дропдауна нет родителя");
+                return;
+            }
+
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: ряд с фильтром — родитель=\"{parent.name}\", прямых детей: {parent.childCount}");
+            for (int i = 0; i < parent.childCount; i++)
+            {
+                var child = parent.GetChild(i);
+                var comps = child.GetComponents<Component>().Select(c => c == null ? "null" : c.GetType().Name);
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   сосед[{i}] GameObject=\"{child.name}\" activeSelf={child.gameObject.activeSelf} компоненты=[{string.Join(", ", comps)}]");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpHeaderBarSiblings упал: {e}");
         }
     }
 
