@@ -12,7 +12,7 @@
   "discount": 0,
   "discount_end": 0,
   "buyer_up": false,
-  "customization_seller": false,
+  "customization_seller": true,
   "gridHeight": 0,
   "sell_modifier_for_prohibited_items": 20,
   "unlockedByDefault": true,
