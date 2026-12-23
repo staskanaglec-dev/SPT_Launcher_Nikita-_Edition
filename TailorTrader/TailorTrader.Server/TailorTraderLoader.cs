@@ -6,7 +6,7 @@ using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Enums;
 using SPTarkov.Server.Core.Models.Spt.Tables;
-using SPTarkov.Server.Core.Services.Image;
+using SPTarkov.Server.Core.Routers;
 using IoPath = System.IO.Path;
 
 namespace TailorTrader.Server;
@@ -24,7 +24,7 @@ namespace TailorTrader.Server;
 public class TailorTraderLoader(
     ISptLogger<TailorTraderLoader> logger,
     TradersTable tradersTable,
-    ImageRouterService imageRouterService,
+    ImageRouter imageRouter,
     ModHelper modHelper
 ) : IOnLoad
 {
@@ -51,11 +51,15 @@ public class TailorTraderLoader(
             QuestAssort = questAssort,
         };
 
-        // Аватар трейдера. Клиент запрашивает его по этому же пути (см. base.json -> "avatar").
+        // Аватар трейдера. Клиент запрашивает его по пути из base.json -> "avatar" (с расширением .png),
+        // НО сам сервер при обработке запроса СНАЧАЛА отрезает расширение файла (см. ImageRouter.CanHandle/
+        // HandleAsync -> FileUtil.StripExtension) и только потом ищет маршрут по ключу. Поэтому маршрут
+        // нужно регистрировать БЕЗ расширения — иначе ключи не совпадут и запрос будет "unhandled" (404).
+        // Именно так ванильный сервер регистрирует все образы из SPT_Data/images (см. ImageRouteImporter.cs).
         var avatarPath = IoPath.Combine(modFolder, "Resources", "tailor_avatar.png");
         if (File.Exists(avatarPath))
         {
-            imageRouterService.AddRoute("/files/trader/avatar/tailor.png", avatarPath);
+            imageRouter.AddRoute("/files/trader/avatar/tailor", avatarPath);
         }
         else
         {
