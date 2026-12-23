@@ -97,11 +97,10 @@ public static class ServicesTabPatch
             ApplyTestHelmetTexture(playerModelView.transform);
 
             // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
-            // Зума в этом экране у игры вообще нет (ни на _rotator, ни на PlayerModelView) — крутилка
-            // "LMB [лупа]" относится к старой логике примерки шмоток, нам не подходит. Первая попытка
-            // (масштаб модели) визуально ломалась (раздувание/обрезка) — отключена, ищем настоящую
-            // камеру превью через DumpCameras (Update_Postfix ниже), сбрасываем флаг на старте.
-            _camerasDumped = false;
+            // Зум — через fieldOfView камеры "Camera_inventory" (найдена по дампу камер сцены, см.
+            // Update_Postfix ниже). Сбрасываем кэш камеры на старте — другой экран мог сменить
+            // активную камеру/вернуть ей исходный fov между показами.
+            _previewCamera = null;
 
             // Убираем кнопку "раздеть" ("__fullyEquipped" toggle) — Стасян считает, что она тут не нужна,
             // показываем только полностью экипированного бойца. Сам toggle — часть UI-кнопки где-то в
@@ -120,42 +119,30 @@ public static class ServicesTabPatch
     // родного зума в этом экране у игры нет вообще (ни на _rotator/XCoordRotation, ни на PlayerModelView).
     // ПЕРВАЯ ПОПЫТКА (масштаб модели) оказалась НЕРАБОЧЕЙ по сути: масштаб тянется от своего же
     // transform.position (это точка у ног), поэтому модель при увеличении "раздувается" вверх
-    // и вбок и обрезается рамкой превью — визуально выглядит как сломанный зум. Это подтвердил
-    // Стасян скриншотами: персонаж именно раздувается/обрезается, а не нормально приближается.
-    // Правильный зум — двигать саму камеру превью (dolly) или её FOV, а не тянуть меш.
-    // Сначала нужно найти эту камеру в сцене — TacticalClothingView.Show() о ней вообще не
-    // знает (среди полей класса её нет, значит это отдельный объект). Ищем все живые Camera
-    // в сцене и логируем, чтобы по имени/настройкам (RenderTexture, culling mask, позиция
-    // относительно модели) опознать нужную — раньше гадать нельзя.
-    private static bool _camerasDumped;
+    // и вбок и обрезается рамкой превью. Нашли через дамп камер сцены настоящую камеру превью —
+    // "Camera_inventory" (та единственная, что activeInHierarchy=true и рендерит в свою RenderTexture,
+    // дистанция до модели ~0.5 — явно она). Зумим через fieldOfView (сужаем угол обзора — как
+    // телеобъектив), а не физическим приближением камеры — с такой короткой дистанции легко
+    // провалиться сквозь меш персонажа.
+    private static Camera _previewCamera;
+    private static float _previewCameraOriginalFov;
+    private const float MinFov = 8f; // максимальное приближение
+    private const float FovZoomSpeed = 2.5f;
 
-    private static void DumpCameras(Transform playerModelRoot)
+    private static Camera FindPreviewCamera()
     {
-        try
+        var cameras = Camera.allCameras; // только активные камеры — дешевле, чем FindObjectsOfType(true)
+        for (int i = 0; i < cameras.Length; i++)
         {
-            var cameras = UnityEngine.Object.FindObjectsOfType<Camera>(true);
-            Plugin.Logger.LogInfo($"TailorTrader PROBE: Camera в сцене: {cameras.Length}");
-            for (int i = 0; i < cameras.Length; i++)
-            {
-                var cam = cameras[i];
-                if (cam == null) continue;
-
-                string rt = cam.targetTexture != null ? cam.targetTexture.name : "null";
-                var pos = cam.transform.position;
-                float distToModel = playerModelRoot != null
-                    ? Vector3.Distance(pos, playerModelRoot.position)
-                    : -1f;
-
-                Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE:   Camera[{i}] GameObject=\"{cam.gameObject.name}\" enabled={cam.enabled} activeInHierarchy={cam.gameObject.activeInHierarchy} " +
-                    $"orthographic={cam.orthographic} fov={cam.fieldOfView} nearClip={cam.nearClipPlane} cullingMask={cam.cullingMask} " +
-                    $"targetTexture={rt} pos={pos} distToModel={distToModel}");
-            }
+            var cam = cameras[i];
+            if (cam == null) continue;
+            if (cam.gameObject.name != "Camera_inventory") continue;
+            if (cam.targetTexture == null) continue;
+            if (!cam.gameObject.activeInHierarchy) continue;
+            return cam;
         }
-        catch (System.Exception e)
-        {
-            Plugin.Logger.LogError($"TailorTrader PROBE: DumpCameras упал: {e}");
-        }
+
+        return null;
     }
 
     [HarmonyPatch(typeof(TacticalClothingView), "Update")]
@@ -170,26 +157,62 @@ public static class ServicesTabPatch
 
         try
         {
-            var playerModelView = __instance._playerModelView;
-            if (playerModelView == null)
+            if (_previewCamera == null)
+            {
+                _previewCamera = FindPreviewCamera();
+                if (_previewCamera != null)
+                {
+                    _previewCameraOriginalFov = _previewCamera.fieldOfView;
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}");
+                }
+            }
+
+            if (_previewCamera == null || !__instance._isOverPlayerModel)
             {
                 return;
             }
 
-            // Разовый дамп камер сцены при первом наведении на модель после открытия экрана —
-            // не спамим в лог каждый кадр, достаточно один раз, чтобы опознать камеру превью.
-            if (!_camerasDumped && __instance._isOverPlayerModel)
+            float scroll = Input.mouseScrollDelta.y;
+            if (Mathf.Approximately(scroll, 0f))
             {
-                _camerasDumped = true;
-                DumpCameras(playerModelView.transform);
+                return;
             }
 
-            // Зум временно ОТКЛЮЧЁН (не трогаем масштаб/позицию модели) — пока не найдём
-            // настоящую камеру превью, любой "зум" через модель будет визуально ломаться.
+            // Скролл вверх (scroll > 0) — приближение (меньше fov), вниз — отдаление, но не дальше
+            // исходного обзора (чтобы не отдалить дальше, чем родной вид "вся фигура целиком").
+            float newFov = Mathf.Clamp(
+                _previewCamera.fieldOfView - scroll * FovZoomSpeed,
+                MinFov,
+                _previewCameraOriginalFov);
+            _previewCamera.fieldOfView = newFov;
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Update_Postfix (zoom) упал: {e}");
+        }
+    }
+
+    // Возвращаем камере её исходный fov при закрытии экрана Маши — "Camera_inventory" переиспользуется
+    // и другими экранами инвентаря, нельзя оставлять её суженной навсегда.
+    [HarmonyPatch(typeof(TacticalClothingView), nameof(TacticalClothingView.Close))]
+    [HarmonyPostfix]
+    public static void Close_Postfix(TacticalClothingView __instance)
+    {
+        try
+        {
+            if (_previewCamera != null)
+            {
+                _previewCamera.fieldOfView = _previewCameraOriginalFov;
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: Close_Postfix (zoom restore) упал: {e}");
+        }
+        finally
+        {
+            _previewCamera = null;
         }
     }
 
