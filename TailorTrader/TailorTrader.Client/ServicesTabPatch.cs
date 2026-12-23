@@ -1,3 +1,8 @@
+using EFT;
+using EFT.Achievements;
+using EFT.HealthSystem;
+using EFT.InventoryLogic;
+using EFT.Quests;
 using EFT.Trading;
 using EFT.UI;
 using HarmonyLib;
@@ -44,6 +49,43 @@ public static class ServicesTabPatch
         if (trader != null && trader.Id == Plugin.TailorTraderId)
         {
             __result = true;
+        }
+    }
+
+    // Этап 2: у Маши этот экран не должен показывать "голое тело под одежду" (ванильная логика
+    // Show() собирает _emptyProfile для примерки шмоток) — нам нужен РЕАЛЬНЫЙ профиль игрока с его
+    // настоящим снаряжением (ради этого всё и затевалось — см. переписку: игрок не видит свою
+    // раскраску в рейде от первого лица, только в меню). PlayerModelView.Show(profile, inventoryController, ...)
+    // это тот же обобщённый рендер, что и на экране "Персонаж" — он умеет рисовать реальную экипировку.
+    // Пока не трогаем ванильную логику Show() (чтобы не сломать внутреннее состояние экрана), а просто
+    // ПОСТФИКСОМ перерисовываем 3D-модель настоящими profile/inventoryController, которые и так были
+    // переданы в этот самый Show() изначально.
+    public static void Show_Postfix(
+        TacticalClothingView __instance,
+        Trader trader,
+        Profile profile,
+        InventoryController inventoryController)
+    {
+        if (trader == null || trader.Id != Plugin.TailorTraderId)
+        {
+            return;
+        }
+
+        try
+        {
+            var playerModelView = __instance._playerModelView;
+            if (playerModelView == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: Show_Postfix — _playerModelView == null");
+                return;
+            }
+
+            Plugin.Logger.LogInfo("TailorTrader PROBE: Show_Postfix для Маши — перерисовываем 3D-модель реальным профилем игрока");
+            playerModelView.Show(profile, inventoryController, null, 0f, null, false);
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
         }
     }
 }
