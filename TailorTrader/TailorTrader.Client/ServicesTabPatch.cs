@@ -22,15 +22,14 @@ public static class ServicesTabPatch
     [HarmonyPostfix]
     public static void CheckAvailableServices_Postfix(Trader trader, ref bool __result)
     {
-        if (trader == null)
-        {
-            return;
-        }
+        // ВРЕМЕННО: логируем БЕЗ УСЛОВИЯ по id — проверяем, вообще ли долетает хук хоть
+        // для какого-то трейдера (например для Барахольщика, у которого Услуги точно работают),
+        // прежде чем разбираться, почему для Маши он не срабатывает.
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: ServicesScreen.CheckAvailableServices(trader={trader?.Id ?? "null"}) -> {__result}");
 
-        if (trader.Id == Plugin.TailorTraderId)
+        if (trader != null && trader.Id == Plugin.TailorTraderId)
         {
-            Plugin.Logger.LogInfo(
-                $"TailorTrader PROBE: ServicesScreen.CheckAvailableServices для Маши -> было {__result}, ставим true");
             __result = true;
         }
     }
@@ -39,15 +38,11 @@ public static class ServicesTabPatch
     [HarmonyPostfix]
     public static void CheckAvailable_Postfix(Trader trader, ref bool __result)
     {
-        if (trader == null)
-        {
-            return;
-        }
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: TacticalClothingView.CheckAvailable(trader={trader?.Id ?? "null"}) -> {__result}");
 
-        if (trader.Id == Plugin.TailorTraderId)
+        if (trader != null && trader.Id == Plugin.TailorTraderId)
         {
-            Plugin.Logger.LogInfo(
-                $"TailorTrader PROBE: TacticalClothingView.CheckAvailable для Маши -> было {__result}, ставим true");
             __result = true;
         }
     }

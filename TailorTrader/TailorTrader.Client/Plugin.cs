@@ -28,8 +28,20 @@ public class Plugin : BasePlugin
         Logger = Log;
 
         var harmony = new Harmony("com.stas.tailortrader.client");
-        harmony.PatchAll();
+        try
+        {
+            harmony.PatchAll();
+            var patchedMethods = harmony.GetPatchedMethods();
+            foreach (var m in patchedMethods)
+            {
+                Logger.LogInfo($"TailorTrader: запатчен метод {m.DeclaringType?.FullName}.{m.Name}");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Logger.LogError($"TailorTrader: PatchAll() упал с исключением: {e}");
+        }
 
-        Logger.LogInfo("TailorTrader.Client: Load() done (пока без патчей — ждём находки хуков).");
+        Logger.LogInfo("TailorTrader.Client: Load() done.");
     }
 }
