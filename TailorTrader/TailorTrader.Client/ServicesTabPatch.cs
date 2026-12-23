@@ -150,6 +150,11 @@ public static class ServicesTabPatch
     private static float _previewCameraOriginalFov;
     private static Vector3 _previewCameraOriginalLocalPos;
     private static Quaternion _previewCameraOriginalLocalRot;
+    // Та же защита от бага "перезаписали исходное значение уже изменённым", что и для
+    // _previewRect/_previewFrameRect ниже: запоминаем, ДЛЯ КАКОЙ камеры уже закэшированы
+    // Original*-поля, и не перезаписываем их повторно для той же самой камеры, даже если
+    // _previewCamera успел обнулиться по какой-то другой причине, пока реального отката не было.
+    private static Camera _previewCameraOriginalCapturedFor;
     private const float MinFov = 8f; // максимальное приближение
     private const float FovZoomSpeed = 2.5f;
 
@@ -241,6 +246,10 @@ public static class ServicesTabPatch
                 _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
                 _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
                 _previewCamera = null;
+                // Настоящий откат произошёл — сбрасываем маркер "для какой камеры уже
+                // закэшировано исходное", чтобы следующий заход на Машу (если это и правда новая
+                // камера, например после смены сцены) мог заново честно закэшировать исходное.
+                _previewCameraOriginalCapturedFor = null;
             }
 
             if (_previewRect != null)
@@ -277,9 +286,27 @@ public static class ServicesTabPatch
                 return;
             }
 
+            // НАЙДЕННЫЙ БАГ (лог подтвердил): если эта функция вызывается ПОВТОРНО для ТОГО ЖЕ
+            // самого RectTransform, пока предыдущее расширение ещё не было откачено (например,
+            // _previewCamera обнулился не из-за реального закрытия экрана, а из-за какого-то
+            // другого сброса кэша прямо во время сессии Маши — подтверждено логом: второй вызов
+            // захватил anchorMax.x=0,97 КАК "исходное" значение, хотя истинное исходное было 0,35!
+            // После этого откат просто возвращал 0,97 обратно в 0,97 — визуально ничего не менялось,
+            // и расширение "намертво" утекало на экран Барахольщика). Чтобы так больше не было —
+            // захватываем "исходные" anchorMax/siblingIndex ТОЛЬКО если это ещё не тот же самый
+            // (уже закэшированный) RectTransform.
+            bool alreadyCached = _previewRect == found;
             _previewRect = found;
-            _previewRectOriginalAnchorMax = found.anchorMax;
-            _previewRectOriginalSiblingIndex = found.GetSiblingIndex();
+            if (!alreadyCached)
+            {
+                _previewRectOriginalAnchorMax = found.anchorMax;
+                _previewRectOriginalSiblingIndex = found.GetSiblingIndex();
+            }
+            else
+            {
+                Plugin.Logger.LogWarning(
+                    $"TailorTrader PROBE: WidenPlayerModelPreview вызван повторно для уже закэшированного PlayerModelPreview — ИСХОДНОЕ anchorMax.x НЕ перезаписываю (осталось {_previewRectOriginalAnchorMax.x}), текущее anchorMax.x сейчас={found.anchorMax.x}.");
+            }
 
             var newAnchorMax = found.anchorMax;
             newAnchorMax.x = WidenedAnchorMaxX;
@@ -295,8 +322,12 @@ public static class ServicesTabPatch
             var frame = viewRoot.Find("Preview") as RectTransform;
             if (frame != null)
             {
+                bool frameAlreadyCached = _previewFrameRect == frame;
                 _previewFrameRect = frame;
-                _previewFrameRectOriginalAnchorMax = frame.anchorMax;
+                if (!frameAlreadyCached)
+                {
+                    _previewFrameRectOriginalAnchorMax = frame.anchorMax;
+                }
 
                 var frameAnchorMax = frame.anchorMax;
                 frameAnchorMax.x = WidenedAnchorMaxX;
@@ -550,11 +581,20 @@ public static class ServicesTabPatch
                 _previewCamera = FindPreviewCamera();
                 if (_previewCamera != null)
                 {
-                    _previewCameraOriginalFov = _previewCamera.fieldOfView;
-                    _previewCameraOriginalLocalPos = _previewCamera.transform.localPosition;
-                    _previewCameraOriginalLocalRot = _previewCamera.transform.localRotation;
-                    Plugin.Logger.LogInfo(
-                        $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}");
+                    if (_previewCameraOriginalCapturedFor != _previewCamera)
+                    {
+                        _previewCameraOriginalFov = _previewCamera.fieldOfView;
+                        _previewCameraOriginalLocalPos = _previewCamera.transform.localPosition;
+                        _previewCameraOriginalLocalRot = _previewCamera.transform.localRotation;
+                        _previewCameraOriginalCapturedFor = _previewCamera;
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}");
+                    }
+                    else
+                    {
+                        Plugin.Logger.LogWarning(
+                            $"TailorTrader PROBE: камера превью найдена повторно (та же камера) — ИСХОДНЫЙ fov НЕ перезаписываю (остался {_previewCameraOriginalFov}), текущий fov сейчас={_previewCamera.fieldOfView}.");
+                    }
 
                     // Стасян показал скриншотом: при сильном зуме плечи/рюкзак обрезаются по жёсткой
                     // вертикальной рамке — это не порядок отрисовки UI, а просто размер самого
@@ -688,6 +728,7 @@ public static class ServicesTabPatch
         finally
         {
             _previewCamera = null;
+            _previewCameraOriginalCapturedFor = null;
             _previewRect = null;
             _previewFrameRect = null;
         }
