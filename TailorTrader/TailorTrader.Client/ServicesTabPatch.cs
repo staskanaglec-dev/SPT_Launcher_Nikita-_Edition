@@ -154,6 +154,15 @@ public static class ServicesTabPatch
     // корень Header/Preview/PlayerModelPreview/Lists/Control найден через RawImage).
     private static bool _panelFixApplied;
 
+    // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
+    // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
+    // Это НЕ связано с зумом/расширением Маши (подтверждено логом — к моменту переключения они
+    // уже были откачены). Сдвигаем камеру ВПРАВО (чтобы персонаж на экране сместился ВЛЕВО) —
+    // отдельно от зум-логики Маши, своим кэшем, чтобы не мешать её системе восстановления.
+    private static bool _otherTraderShiftApplied;
+    private static Vector3 _otherTraderShiftOriginalPos;
+    private const float OtherTraderRightShift = 0.15f; // метры, камера очень близко к модели
+
     // Стасян уточнил: приближать нужно к ВЕРХНЕЙ части фигуры (голова/броник/шлем) — штаны не трогаем.
     // ПЕРВАЯ ПОПЫТКА (линейный сдвиг камеры по Y пропорционально зуму) оказалась НЕНАДЁЖНОЙ:
     // на таком коротком расстоянии до модели (~0.5) сужение fov само по себе резко увеличивает
@@ -421,7 +430,51 @@ public static class ServicesTabPatch
                 }
             }
             _panelFixApplied = false;
+
+            // Теперь свой, отдельный сдвиг — для ЛЮБОГО другого (не Маши) торговца модель
+            // игрока стоит по центру и перекрывает список. trader == null — экран сейчас не
+            // показывает конкретного торговца (например, только что закрылся/переключается) —
+            // тогда просто откатываем сдвиг, если он был, и ничего не применяем.
+            if (trader != null)
+            {
+                if (!_otherTraderShiftApplied)
+                {
+                    var cam = FindPreviewCamera();
+                    if (cam != null)
+                    {
+                        _otherTraderShiftOriginalPos = cam.transform.position;
+                        cam.transform.position += cam.transform.right * OtherTraderRightShift;
+                        _otherTraderShiftApplied = true;
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE: сдвинули камеру для торговца (id={trader.Id}) вправо на {OtherTraderRightShift}, чтобы модель на экране ушла влево. Было pos={_otherTraderShiftOriginalPos}, стало pos={cam.transform.position}");
+                    }
+                }
+            }
+            else if (_otherTraderShiftApplied)
+            {
+                var cam = FindPreviewCamera();
+                if (cam != null)
+                {
+                    cam.transform.position = _otherTraderShiftOriginalPos;
+                }
+                _otherTraderShiftApplied = false;
+            }
+
             return;
+        }
+
+        // Возвращаемся на Машу — если сдвиг для "другого торговца" всё ещё был применён
+        // (например, быстро переключились туда-обратно), откатываем его ПЕРЕД тем, как Маша
+        // своей системой закэширует "исходное" положение камеры — иначе закэшируется уже
+        // сдвинутое положение как "исходное".
+        if (_otherTraderShiftApplied)
+        {
+            var cam = FindPreviewCamera();
+            if (cam != null)
+            {
+                cam.transform.position = _otherTraderShiftOriginalPos;
+            }
+            _otherTraderShiftApplied = false;
         }
 
         try
