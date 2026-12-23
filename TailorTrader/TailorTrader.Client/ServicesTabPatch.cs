@@ -68,6 +68,14 @@ public static class ServicesTabPatch
         Profile profile,
         InventoryController inventoryController)
     {
+        // ВАЖНО: этот экран (TacticalClothingView) общий для ВСЕХ торговцев — Show() вызывается
+        // заново при переключении между вкладками/торговцами, а Close() при этом не всегда успевает
+        // отработать (если юнити просто подменяет контент того же объекта). Поэтому расширение
+        // PlayerModelPreview и зум камеры, применённые на экране Маши, могут "утечь" на экран
+        // другого торговца (подтвердил Стасян скриншотом Барахольщика). Чтобы так не было —
+        // откатываем их БЕЗУСЛОВНО на КАЖДОМ Show(), для любого торговца, ДО проверки "это Маша?".
+        RestoreCameraAndPanelWidenIfNeeded();
+
         if (trader == null || trader.Id != Plugin.TailorTraderId)
         {
             return;
@@ -97,19 +105,9 @@ public static class ServicesTabPatch
             ApplyTestHelmetTexture(playerModelView.transform);
 
             // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
-            // Зум — через fieldOfView камеры "Camera_inventory" (найдена по дампу камер сцены, см.
-            // Update_Postfix ниже). ВАЖНО: если экран был закрыт не через TacticalClothingView.Close()
-            // (например переключением вкладки), Close_Postfix мог не сработать, и камера осталась
-            // в зумированном состоянии — тогда при следующем открытии мы бы закэшировали УЖЕ
-            // испорченный fov/поворот как "исходный", и дефолтный вид выглядел бы меньше/ниже, чем
-            // должен (похоже, именно это Стасян и увидел). Поэтому сначала восстанавливаем старую
-            // камеру, если она не была восстановлена, и только потом сбрасываем кэш.
-            if (_previewCamera != null)
-            {
-                _previewCamera.fieldOfView = _previewCameraOriginalFov;
-                _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
-                _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
-            }
+            // Камера/панели уже откачены выше, в RestoreCameraAndPanelWidenIfNeeded() — сбрасываем
+            // только кэш камеры, чтобы Update_Postfix заново нашёл её и закэшировал СВЕЖИЙ (не
+            // испорченный) fov/поворот именно для этого открытия экрана Маши.
             _previewCamera = null;
 
             // Убираем кнопку "раздеть" ("__fullyEquipped" toggle) — Стасян считает, что она тут не нужна,
@@ -211,6 +209,47 @@ public static class ServicesTabPatch
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: DumpPanelBackgrounds упал: {e}");
+        }
+    }
+
+    // Откатывает зум камеры и расширение PlayerModelPreview, если они остались включёнными с
+    // ПРЕДЫДУЩЕГО открытия экрана — вызывается БЕЗУСЛОВНО в начале Show_Postfix, для любого
+    // торговца. Это нужно потому, что TacticalClothingView — общий переиспользуемый экран для
+    // ВСЕХ торговцев, а Close() не всегда успевает сработать при прямом переключении между ними
+    // (подтверждено: расширение "утекло" на экран Барахольщика). В отличие от Close_Postfix, этот
+    // метод не трогает _panelFixApplied — тот сам сбрасывается ниже в Show_Postfix только для Маши.
+    private static void RestoreCameraAndPanelWidenIfNeeded()
+    {
+        try
+        {
+            if (_previewCamera != null)
+            {
+                _previewCamera.fieldOfView = _previewCameraOriginalFov;
+                _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
+                _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
+                _previewCamera = null;
+            }
+
+            if (_previewRect != null)
+            {
+                var anchorMax = _previewRect.anchorMax;
+                anchorMax.x = _previewRectOriginalAnchorMax.x;
+                _previewRect.anchorMax = anchorMax;
+                _previewRect.SetSiblingIndex(_previewRectOriginalSiblingIndex);
+                _previewRect = null;
+            }
+
+            if (_previewFrameRect != null)
+            {
+                var frameAnchorMax = _previewFrameRect.anchorMax;
+                frameAnchorMax.x = _previewFrameRectOriginalAnchorMax.x;
+                _previewFrameRect.anchorMax = frameAnchorMax;
+                _previewFrameRect = null;
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: RestoreCameraAndPanelWidenIfNeeded упал: {e}");
         }
     }
 
