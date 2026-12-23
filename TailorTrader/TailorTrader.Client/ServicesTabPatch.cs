@@ -98,8 +98,18 @@ public static class ServicesTabPatch
 
             // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
             // Зум — через fieldOfView камеры "Camera_inventory" (найдена по дампу камер сцены, см.
-            // Update_Postfix ниже). Сбрасываем кэш камеры на старте — другой экран мог сменить
-            // активную камеру/вернуть ей исходный fov между показами.
+            // Update_Postfix ниже). ВАЖНО: если экран был закрыт не через TacticalClothingView.Close()
+            // (например переключением вкладки), Close_Postfix мог не сработать, и камера осталась
+            // в зумированном состоянии — тогда при следующем открытии мы бы закэшировали УЖЕ
+            // испорченный fov/поворот как "исходный", и дефолтный вид выглядел бы меньше/ниже, чем
+            // должен (похоже, именно это Стасян и увидел). Поэтому сначала восстанавливаем старую
+            // камеру, если она не была восстановлена, и только потом сбрасываем кэш.
+            if (_previewCamera != null)
+            {
+                _previewCamera.fieldOfView = _previewCameraOriginalFov;
+                _previewCamera.transform.localPosition = _previewCameraOriginalLocalPos;
+                _previewCamera.transform.localRotation = _previewCameraOriginalLocalRot;
+            }
             _previewCamera = null;
 
             // Убираем кнопку "раздеть" ("__fullyEquipped" toggle) — Стасян считает, что она тут не нужна,
@@ -110,15 +120,20 @@ public static class ServicesTabPatch
             HideUndressToggle(__instance.transform);
             DumpHeaderBarSiblings(__instance);
 
-            // ПОПЫТКА расширить рамку "PlayerModelPreview" (RawImage) была ОТКАЧЕНА: расширение
-            // anchorMax.x сломало дефолтный (неприближенный) вид — модель стала мельче и съехала
-            // вниз. Похоже, в этом экране размер/аспект этого RawImage как-то связан с реальным
-            // расчётом кадра камеры (viewport/аспект), не только с тем, что видно на экране.
-            // Трогать РАЗМЕР этого RawImage больше не будем. Но Стасян настаивает — боковые пустые
-            // панели всё равно визуально "коробят" модель. Вместо изменения размера ищем, есть ли
-            // у "Lists"/"Preview" СВОЙ видимый фон (Image), который можно просто ВЫКЛЮЧИТЬ (не трогая
-            // RectTransform) — так не заденем камеру, но визуально откроем пространство по бокам.
-            DumpPanelBackgrounds(__instance.transform);
+            // РАЗГАДКА предыдущей "поломки": __instance.transform — НЕ тот узел, где лежат
+            // Header/Preview/PlayerModelPreview/Lists/Control (Find по нему их не находит!), а
+            // надёжно находятся они только через _filterOffersDropdown.transform.parent (см.
+            // DumpHeaderBarSiblings). Значит WidenPlayerModelPreview раньше ВСЕГДА тихо падала с
+            // предупреждением и НИЧЕГО не меняла — "модель стала мельче и съехала вниз" было
+            // вызвано НЕ расширением (оно не срабатывало), а, похоже, тем, что камера не всегда
+            // восстанавливалась между открытиями экрана (пофикшено выше). Поэтому расширение
+            // безопасно включить обратно — просто с правильным путём до узла.
+            if (__instance._filterOffersDropdown != null)
+            {
+                var row = __instance._filterOffersDropdown.transform.parent;
+                WidenPlayerModelPreview(row);
+                DumpPanelBackgrounds(row);
+            }
         }
         catch (System.Exception e)
         {
