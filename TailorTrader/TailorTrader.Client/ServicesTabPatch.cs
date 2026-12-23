@@ -62,7 +62,7 @@ public static class ServicesTabPatch
     // Пока не трогаем ванильную логику Show() (чтобы не сломать внутреннее состояние экрана), а просто
     // ПОСТФИКСОМ перерисовываем 3D-модель настоящими profile/inventoryController, которые и так были
     // переданы в этот самый Show() изначально.
-    public static void Show_Postfix(
+    public static async void Show_Postfix(
         TacticalClothingView __instance,
         Trader trader,
         Profile profile,
@@ -83,11 +83,51 @@ public static class ServicesTabPatch
             }
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: Show_Postfix для Маши — перерисовываем 3D-модель реальным профилем игрока");
-            playerModelView.Show(profile, inventoryController, null, 0f, null, false);
+
+            // PlayerModelView.Show(...) асинхронный (грузит бандлы и строит модель не мгновенно) —
+            // дожидаемся реального завершения, прежде чем лезть в рендереры, иначе их ещё не будет.
+            await playerModelView.Show(profile, inventoryController, null, 0f, null, false);
+
+            Plugin.Logger.LogInfo("TailorTrader PROBE: PlayerModelView.Show() завершился — это та самая ВИДИМАЯ модель. Перебираю рендереры внутри неё...");
+            DumpVisibleModelRenderers(playerModelView.transform);
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
+        }
+    }
+
+    private static void DumpVisibleModelRenderers(Transform root)
+    {
+        try
+        {
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: [видимая модель] рендереров внутри: {renderers.Length}");
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+
+                string matNames = "";
+                try
+                {
+                    var mats = r.sharedMaterials;
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        if (m > 0) matNames += ", ";
+                        matNames += mats[m] != null ? mats[m].name : "null";
+                    }
+                }
+                catch { matNames = "?"; }
+
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   [видимая модель] renderer[{i}] GameObject=\"{r.gameObject.name}\" type={r.GetType().Name} materials=[{matNames}]");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpVisibleModelRenderers упал: {e}");
         }
     }
 
