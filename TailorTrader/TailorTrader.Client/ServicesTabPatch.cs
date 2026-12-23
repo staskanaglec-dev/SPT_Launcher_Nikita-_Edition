@@ -120,20 +120,14 @@ public static class ServicesTabPatch
             HideUndressToggle(__instance.transform);
             DumpHeaderBarSiblings(__instance);
 
-            // РАЗГАДКА предыдущей "поломки": __instance.transform — НЕ тот узел, где лежат
-            // Header/Preview/PlayerModelPreview/Lists/Control (Find по нему их не находит!), а
-            // надёжно находятся они только через _filterOffersDropdown.transform.parent (см.
-            // DumpHeaderBarSiblings). Значит WidenPlayerModelPreview раньше ВСЕГДА тихо падала с
-            // предупреждением и НИЧЕГО не меняла — "модель стала мельче и съехала вниз" было
-            // вызвано НЕ расширением (оно не срабатывало), а, похоже, тем, что камера не всегда
-            // восстанавливалась между открытиями экрана (пофикшено выше). Поэтому расширение
-            // безопасно включить обратно — просто с правильным путём до узла.
-            if (__instance._filterOffersDropdown != null)
-            {
-                var row = __instance._filterOffersDropdown.transform.parent;
-                WidenPlayerModelPreview(row);
-                DumpPanelBackgrounds(row);
-            }
+            // РАЗГАДКА предыдущей "поломки": ни __instance.transform, ни
+            // _filterOffersDropdown.transform.parent НЕ ведут к настоящему корню с прямыми детьми
+            // Header/Preview/PlayerModelPreview/Lists/Control (_filterOffersDropdown.transform.parent
+            // указывает на узел "Header", а не на сам корень — проверено логом). Единственный
+            // надёжный путь — через сам RawImage превью (по его targetTexture), а он находится
+            // только когда камера уже найдена, в Update_Postfix. Поэтому расширение и дамп панелей
+            // теперь вызываются оттуда (см. DumpPreviewRawImage/_panelFixApplied), а не здесь.
+            _panelFixApplied = false;
         }
         catch (System.Exception e)
         {
@@ -156,6 +150,11 @@ public static class ServicesTabPatch
     private static Quaternion _previewCameraOriginalLocalRot;
     private const float MinFov = 8f; // максимальное приближение
     private const float FovZoomSpeed = 2.5f;
+
+    // true, когда расширение PlayerModelPreview/дамп панелей уже выполнены для текущего открытия
+    // экрана (сбрасывается в Show_Postfix, выполняется один раз в Update_Postfix, когда настоящий
+    // корень Header/Preview/PlayerModelPreview/Lists/Control найден через RawImage).
+    private static bool _panelFixApplied;
 
     // Стасян уточнил: приближать нужно к ВЕРХНЕЙ части фигуры (голова/броник/шлем) — штаны не трогаем.
     // ПЕРВАЯ ПОПЫТКА (линейный сдвиг камеры по Y пропорционально зуму) оказалась НЕНАДЁЖНОЙ:
@@ -265,14 +264,19 @@ public static class ServicesTabPatch
         }
     }
 
-    private static void DumpPreviewRawImage(RenderTexture targetTexture)
+    // ВАЖНО (найдено после долгих тестов): это ЕДИНСТВЕННЫЙ надёжный способ найти настоящий корень
+    // "TacticalClothingView" с прямыми детьми Header/Preview/PlayerModelPreview/Lists/Control.
+    // Ни __instance.transform, ни __instance._filterOffersDropdown.transform.parent сюда НЕ ведут —
+    // последний на деле указывает на узел "Header" (панель с фильтром ВНУТРИ Header), а не на сам
+    // корень. Корень находится только через сам RawImage (по его targetTexture) и его .transform.parent.
+    private static Transform DumpPreviewRawImage(RenderTexture targetTexture)
     {
         try
         {
             if (targetTexture == null)
             {
                 Plugin.Logger.LogWarning("TailorTrader PROBE: DumpPreviewRawImage — у камеры нет targetTexture.");
-                return;
+                return null;
             }
 
             var rawImages = UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.RawImage>(true);
@@ -297,12 +301,17 @@ public static class ServicesTabPatch
                         Plugin.Logger.LogInfo(
                             $"TailorTrader PROBE:     сосед[{c}] GameObject=\"{sib.name}\" sizeDelta={(sibRt != null ? sibRt.sizeDelta.ToString() : "n/a")} siblingIndex={sib.GetSiblingIndex()}");
                     }
+
+                    return parent;
                 }
             }
+
+            return null;
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: DumpPreviewRawImage упал: {e}");
+            return null;
         }
     }
 
@@ -348,8 +357,15 @@ public static class ServicesTabPatch
                     // Стасян показал скриншотом: при сильном зуме плечи/рюкзак обрезаются по жёсткой
                     // вертикальной рамке — это не порядок отрисовки UI, а просто размер самого
                     // RawImage/RenderTexture, в который рисует эта камера. Ищем этот RawImage по
-                    // его texture (= targetTexture камеры), чтобы понять, что можно расширить.
-                    DumpPreviewRawImage(_previewCamera.targetTexture);
+                    // его texture (= targetTexture камеры) — его .transform.parent это и есть
+                    // настоящий корень с Header/Preview/PlayerModelPreview/Lists/Control.
+                    var viewRoot = DumpPreviewRawImage(_previewCamera.targetTexture);
+                    if (viewRoot != null && !_panelFixApplied)
+                    {
+                        WidenPlayerModelPreview(viewRoot);
+                        DumpPanelBackgrounds(viewRoot);
+                        _panelFixApplied = true;
+                    }
                 }
             }
 
