@@ -448,6 +448,40 @@ public static class ServicesTabPatch
                         Plugin.Logger.LogInfo(
                             $"TailorTrader PROBE: сдвинули камеру для торговца (id={trader.Id}) вправо на {OtherTraderRightShift}, чтобы модель на экране ушла влево. Было pos={_otherTraderShiftOriginalPos}, стало pos={cam.transform.position}");
                     }
+
+                    // Стасян: на вкладке другого торговца не нажимаются кнопки экипировки/покупки
+                    // И не крутится скролл списка — подозрение, что дело не в самом RawImage/зуме
+                    // (который, судя по сдвигу камеры, уже не мешает визуально), а в ЗОНЕ НАВЕДЕНИЯ
+                    // "_previewHoverArea" (HoverTrigger) — родная игра, похоже, использует её, чтобы
+                    // понять "курсор сейчас над 3D-моделью" и СОЗНАТЕЛЬНО не пускать клики/скролл
+                    // дальше в список, пока курсор над этой зоной. Если её RectTransform остался
+                    // растянутым с прошлого (Машиного) состояния — это бы объяснило ОБЕ жалобы разом.
+                    try
+                    {
+                        var hoverArea = __instance._previewHoverArea;
+                        if (hoverArea == null)
+                        {
+                            Plugin.Logger.LogWarning("TailorTrader PROBE: _previewHoverArea == null.");
+                        }
+                        else
+                        {
+                            var hoverRt = hoverArea.transform as RectTransform;
+                            if (hoverRt != null)
+                            {
+                                Plugin.Logger.LogInfo(
+                                    $"TailorTrader PROBE: _previewHoverArea GameObject=\"{hoverArea.gameObject.name}\" activeSelf={hoverArea.gameObject.activeSelf} anchorMin={hoverRt.anchorMin} anchorMax={hoverRt.anchorMax} sizeDelta={hoverRt.sizeDelta} anchoredPos={hoverRt.anchoredPosition} siblingIndex={hoverRt.GetSiblingIndex()} родитель=\"{(hoverRt.parent != null ? hoverRt.parent.name : "null")}\"");
+                            }
+                            else
+                            {
+                                Plugin.Logger.LogWarning("TailorTrader PROBE: _previewHoverArea.transform не RectTransform?!");
+                            }
+                        }
+                        Plugin.Logger.LogInfo($"TailorTrader PROBE: __instance._isOverPlayerModel={__instance._isOverPlayerModel}");
+                    }
+                    catch (System.Exception e)
+                    {
+                        Plugin.Logger.LogError($"TailorTrader PROBE: дамп _previewHoverArea упал: {e}");
+                    }
                 }
             }
             else if (_otherTraderShiftApplied)
