@@ -37,6 +37,12 @@ public static class SkinHookProbePatch
         // материал ЛИЦА/ГОЛОВЫ — первый сабмеш, не шлема. Сначала разбираемся, из скольких материалов
         // состоит этот рендерер и как они называются, прежде чем красить что-либо вслепую.
         DumpMaterials("HeadSkin", __instance.SkinnedMeshRenderer, __instance.Data);
+
+        // HeadSkinData — это подгонка ГОЛОВЫ персонажа под шлем (меши "BEAR_head_4_*"), а не сам
+        // шлем. Сам шлем как предмет рисуется где-то отдельно (свой рендерер на скелете персонажа,
+        // как и у рюкзака). Поднимаемся от рендерера головы до корня персонажа и перебираем ВСЕ
+        // рендереры в этом поддереве — так найдём реальный меш/материал шлема "airframe" по имени.
+        DumpAllRenderersUnderRoot(__instance.SkinnedMeshRenderer);
     }
 
     [HarmonyPatch(typeof(TorsoSkin), nameof(TorsoSkin.ApplySkin))]
@@ -103,6 +109,54 @@ public static class SkinHookProbePatch
         catch (Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: DumpMaterials({label}) упал: {e}");
+        }
+    }
+
+    private static void DumpAllRenderersUnderRoot(SkinnedMeshRenderer anyRenderer)
+    {
+        if (anyRenderer == null)
+        {
+            Plugin.Logger.LogWarning("TailorTrader PROBE: DumpAllRenderersUnderRoot — anyRenderer == null");
+            return;
+        }
+
+        try
+        {
+            Transform root = anyRenderer.transform;
+            while (root.parent != null)
+            {
+                root = root.parent;
+            }
+
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: корень персонажа = \"{root.name}\" — перебираю все рендереры внутри...");
+
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: найдено рендереров в поддереве: {renderers.Length}");
+
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null) continue;
+
+                string matNames = "";
+                try
+                {
+                    var mats = r.sharedMaterials;
+                    for (int m = 0; m < mats.Length; m++)
+                    {
+                        if (m > 0) matNames += ", ";
+                        matNames += mats[m] != null ? mats[m].name : "null";
+                    }
+                }
+                catch { matNames = "?"; }
+
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   renderer[{i}] GameObject=\"{r.gameObject.name}\" type={r.GetType().Name} materials=[{matNames}]");
+            }
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpAllRenderersUnderRoot упал: {e}");
         }
     }
 
