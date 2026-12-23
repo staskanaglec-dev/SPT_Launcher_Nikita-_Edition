@@ -131,6 +131,9 @@ public static class ServicesTabPatch
             // только когда камера уже найдена, в Update_Postfix. Поэтому расширение и дамп панелей
             // теперь вызываются оттуда (см. DumpPreviewRawImage/_panelFixApplied), а не здесь.
             _panelFixApplied = false;
+            // Клон строки-кнопки списка услуг — свежий при каждом открытии экрана, переименовываем
+            // заново (см. комментарий у _rowSearchDone в Update_Postfix).
+            _rowSearchDone = false;
         }
         catch (System.Exception e)
         {
@@ -197,6 +200,7 @@ public static class ServicesTabPatch
     private static TextMeshProUGUI _headerTitleText;
     private static string _headerTitleOriginalText;
     private const string MashaHeaderTitle = "Бутик";
+    private const string MashaServiceRowTitle = "Дизайнерская Экипировка";
 
     private static RectTransform _previewRect;
     private static Vector2 _previewRectOriginalAnchorMax;
@@ -670,35 +674,34 @@ public static class ServicesTabPatch
 
             if (!_rowSearchDone)
             {
+                // Строка-кнопка списка услуг, ведущая в этот экран, найдена (дампом пути):
+                // ".../ServicesScreen/Services/TacticalClothingView/ServicesList/List/Scroll View/
+                // Content/ServiceItem(Clone)/ServiceName". Это ДИНАМИЧЕСКИ создаваемый клон (суффикс
+                // "(Clone)") — он создаётся заново при каждом открытии вкладки "Услуги" и исчезает при
+                // закрытии, причём у КАЖДОГО трейдера — свой отдельный клон. Поэтому, в отличие от
+                // заголовка экрана (Header/Title, общий переиспользуемый объект), тут НЕ НУЖЕН откат
+                // при переключении на другого торговца — его клон этой подменой не затронут, он
+                // создаётся отдельно в его собственной сессии. Просто один раз переименовываем то, что
+                // нашли по тексту "Тактическая одежда", и всё — фильтр сам не сработает повторно, т.к.
+                // после переименования строка уже не содержит исходный текст.
                 try
                 {
-                    // ПОЛНЫЙ дамп без фильтра по содержимому — прошлый фильтрованный поиск по
-                    // подстроке "Тактическая одежда" не нашёл НИЧЕГО вообще (ни на Show(), ни здесь),
-                    // хотя строка точно видна на экране — подозрение, что либо текст лежит не в
-                    // TextMeshProUGUI.text напрямую (теги форматирования/регистр шрифта), либо это
-                    // вообще не TextMeshProUGUI. Логируем ВСЁ, что нашли, чтобы увидеть реальную
-                    // картину глазами, а не гадать с фильтром.
                     var allTexts = UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshProUGUI>(true);
-                    Plugin.Logger.LogInfo($"TailorTrader PROBE: [поиск кнопки-строки] всего TextMeshProUGUI в сцене: {allTexts.Length}");
                     foreach (var t in allTexts)
                     {
-                        var path = new System.Text.StringBuilder(t.gameObject.name);
-                        var p = t.transform.parent;
-                        while (p != null)
+                        if (t.text != null && t.text.Contains("Тактическая одежда"))
                         {
-                            path.Insert(0, p.name + "/");
-                            p = p.parent;
+                            t.text = MashaServiceRowTitle;
+                            Plugin.Logger.LogInfo(
+                                $"TailorTrader PROBE: строка-кнопка списка услуг переименована в \"{MashaServiceRowTitle}\".");
+                            _rowSearchDone = true;
+                            break;
                         }
-                        Plugin.Logger.LogInfo(
-                            $"TailorTrader PROBE: [поиск кнопки-строки]   text=\"{t.text}\" activeInHierarchy={t.gameObject.activeInHierarchy} путь: {path}");
                     }
                 }
                 catch (System.Exception e)
                 {
-                    Plugin.Logger.LogError($"TailorTrader PROBE: [поиск кнопки-строки] упал: {e}");
-                }
-                finally
-                {
+                    Plugin.Logger.LogError($"TailorTrader PROBE: переименование строки-кнопки списка услуг упало: {e}");
                     _rowSearchDone = true;
                 }
             }
