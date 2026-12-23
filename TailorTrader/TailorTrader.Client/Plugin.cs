@@ -112,11 +112,16 @@ public class Plugin : BasePlugin
         // ShowOffers(Trader trader) — это то, что реально вызывается при смене торговца (подгружает
         // предложения нового трейдера). Патчим его ПРЕФИКСОМ: получаем новый trader ДО того, как
         // что-либо начнёт перерисовываться, и если это не Маша — сразу откатываем зум/расширение.
-        SafePatch(
-            "TacticalClothingView.ShowOffers",
-            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.ShowOffers)),
-            null,
-            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ShowOffers_Prefix)));
+        // ВРЕМЕННО ОТКЛЮЧЕНО: проверяем, не сам ли факт патчинга ЭТОГО async Task-метода (через
+        // Harmony+IL2CPP) ломает клики/скролл у списка товаров — подтверждено, что ShowOffers
+        // реально ни разу не вызывается при переключении торговца (видно по логу — только
+        // CheckAvailable срабатывает), так что сам прификс тут ни при чём, но патчинг async-метода
+        // в IL2CPP может повреждать его внутреннее состояние просто самим фактом патча.
+        // SafePatch(
+        //     "TacticalClothingView.ShowOffers",
+        //     AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.ShowOffers)),
+        //     null,
+        //     new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ShowOffers_Prefix)));
 
         SafePatch(
             "ServicesScreen.Show",
