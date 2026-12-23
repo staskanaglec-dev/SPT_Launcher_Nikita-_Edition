@@ -161,7 +161,7 @@ public static class ServicesTabPatch
     // отдельно от зум-логики Маши, своим кэшем, чтобы не мешать её системе восстановления.
     private static bool _otherTraderShiftApplied;
     private static Vector3 _otherTraderShiftOriginalPos;
-    private const float OtherTraderRightShift = 1.0f; // метры; 0.15 дало заметный, но слишком маленький сдвиг
+    private const float OtherTraderRightShift = 1.3f; // метры; 1.0 почти то, но Стасян попросил ещё чуть-чуть
 
     // Стасян уточнил: приближать нужно к ВЕРХНЕЙ части фигуры (голова/броник/шлем) — штаны не трогаем.
     // ПЕРВАЯ ПОПЫТКА (линейный сдвиг камеры по Y пропорционально зуму) оказалась НЕНАДЁЖНОЙ:
