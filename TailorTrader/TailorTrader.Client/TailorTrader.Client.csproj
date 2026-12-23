@@ -67,6 +67,11 @@
       <HintPath>$(BepInExInterop)Comfort.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- Texture2D.LoadImage (декодирование PNG в текстуру на лету) -->
+    <Reference Include="UnityEngine.ImageConversionModule">
+      <HintPath>$(BepInExInterop)UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Нужна транзитивно: некоторые поля EFT.UI.* классов (например TacticalClothingView)
          унаследованы от SerializedMonoBehaviour из Odin Serializer. -->
     <Reference Include="Sirenix.Serialization">
@@ -75,10 +80,19 @@
     </Reference>
   </ItemGroup>
 
-  <!-- После сборки сразу кладём готовую длл в BepInEx/plugins/TailorTrader -->
+  <!-- После сборки сразу кладём готовую длл в BepInEx/plugins/TailorTrader, а заодно —
+       текстуры рескинов (stickers/...), чтобы код мог грузить их по относительному пути
+       рядом с длл, не завися от исходников в ModDev. -->
+  <ItemGroup>
+    <StickerFiles Include="stickers\**\*.*" />
+  </ItemGroup>
+
   <Target Name="CopyToPlugins" AfterTargets="Build">
     <MakeDir Directories="$(GameDir)BepInEx\plugins\TailorTrader" />
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(GameDir)BepInEx\plugins\TailorTrader\" />
+    <Copy SourceFiles="@(StickerFiles)"
+          DestinationFiles="@(StickerFiles->'$(GameDir)BepInEx\plugins\TailorTrader\stickers\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true" />
   </Target>
 
 </Project>

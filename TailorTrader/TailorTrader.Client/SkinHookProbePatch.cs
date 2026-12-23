@@ -1,28 +1,41 @@
 using System;
+using System.IO;
 using EFT.Visual;
 using HarmonyLib;
+using UnityEngine;
 
 namespace TailorTrader.Client;
 
-// Этап "подтверждение хука": просто логируем каждый вызов ApplySkin() на тех 4 классах,
-// что отвечают за визуал надетой брони/шлема/разгрузки/рюкзака (CustomSkin<T> в
-// Assembly-CSharp.dll — найдено через System.Reflection.Metadata, см. переписку).
-// Никакой подмены материала здесь ещё нет — сначала нужно увидеть в логе, что хук
-// реально срабатывает при надевании брони, и в каком порядке/как часто, прежде чем
-// писать боевую логику поверх SkinnedMeshRenderer.
+// Этап "подтверждение хука": логируем каждый вызов ApplySkin() на тех 4 классах, что отвечают
+// за визуал надетой брони/шлема/разгрузки/рюкзака (CustomSkin<T> в Assembly-CSharp.dll — найдено
+// через System.Reflection.Metadata, см. переписку).
+//
+// ВАЖНО (известная засада IL2CPP): CustomSkin<VestSkinData>/<HeadSkinData>/<BackpackSkinData>.ApplySkin
+// у IL2CPP оказались одним и тем же разделяемым (generic-shared) нативным методом — когда срабатывает
+// РЕАЛЬНОЕ изменение (например, смена шлема), Harmony вызывает ВСЕ ТРИ зарегистрированных постфикса
+// на одном и том же настоящем объекте, просто обёрнутом в разные C#-типы через разные сигнатуры
+// постфиксов. Из-за этого в логе раньше казалось, что Vest/Head/Backpack срабатывают одновременно с
+// ОДИНАКОВЫМ SkinnedMeshRenderer. Чинится просто: __instance.GetType() у IL2CPP-объекта возвращает
+// РЕАЛЬНЫЙ runtime-класс объекта (а не тип, которым был объявлен параметр постфикса), так что фильтруем
+// по нему — тогда из трёх вызовов реальную работу делает только тот, где GetType() и правда совпадает.
 public static class SkinHookProbePatch
 {
-    // VestSkin/HeadSkin/BackpackSkin сами ApplySkin() не объявляют — патчится закрытый generic-метод
-    // на CustomSkin<T> (см. Plugin.cs), поэтому __instance здесь должен быть типа CustomSkin<T>,
-    // а не подкласса — иначе Harmony не может сопоставить параметр с патченным методом.
     public static void VestSkin_ApplySkin_Postfix(CustomSkin<VestSkinData> __instance)
     {
+        if (!IsRealType(__instance, "VestSkin")) return;
         Log("VestSkin", __instance.SkinnedMeshRenderer);
     }
 
     public static void HeadSkin_ApplySkin_Postfix(CustomSkin<HeadSkinData> __instance)
     {
+        if (!IsRealType(__instance, "HeadSkin")) return;
         Log("HeadSkin", __instance.SkinnedMeshRenderer);
+
+        // ПРОБА (первый реальный рескин, по просьбе Стасяна — "давай попробуем сначала его"):
+        // при каждой смене шлема насильно красим его в тестовую текстуру cyber.png из
+        // stickers/airframe. Это проверка самого механизма "файл PNG -> Texture2D -> материал
+        // на реальном SkinnedMeshRenderer", без какого-либо UI/покупки — та ещё не готова.
+        TryApplyTestTexture(__instance.SkinnedMeshRenderer);
     }
 
     [HarmonyPatch(typeof(TorsoSkin), nameof(TorsoSkin.ApplySkin))]
@@ -34,7 +47,74 @@ public static class SkinHookProbePatch
 
     public static void BackpackSkin_ApplySkin_Postfix(CustomSkin<BackpackSkinData> __instance)
     {
+        if (!IsRealType(__instance, "BackpackSkin")) return;
         Log("BackpackSkin", __instance.SkinnedMeshRenderer);
+    }
+
+    private static bool IsRealType(object instance, string expectedTypeName)
+    {
+        try
+        {
+            string actual = instance?.GetType().Name;
+            bool match = actual == expectedTypeName;
+            if (!match)
+            {
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: пропускаем — постфикс объявлен для \"{expectedTypeName}\", а реальный тип объекта \"{actual}\" (IL2CPP generic-sharing, это ожидаемо).");
+            }
+            return match;
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogWarning($"TailorTrader PROBE: IsRealType упал: {e.Message}");
+            return false;
+        }
+    }
+
+    private static Texture2D _cachedTestTexture;
+
+    private static void TryApplyTestTexture(SkinnedMeshRenderer renderer)
+    {
+        if (renderer == null)
+        {
+            Plugin.Logger.LogWarning("TailorTrader PROBE: TryApplyTestTexture — renderer == null");
+            return;
+        }
+
+        try
+        {
+            if (_cachedTestTexture == null)
+            {
+                string pluginDir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
+                string texturePath = Path.Combine(pluginDir, "stickers", "airframe", "cyber.png");
+
+                if (!File.Exists(texturePath))
+                {
+                    Plugin.Logger.LogWarning($"TailorTrader PROBE: тестовая текстура не найдена: {texturePath}");
+                    return;
+                }
+
+                byte[] bytes = File.ReadAllBytes(texturePath);
+                var tex = new Texture2D(2, 2);
+                if (!ImageConversion.LoadImage(tex, bytes))
+                {
+                    Plugin.Logger.LogError("TailorTrader PROBE: ImageConversion.LoadImage не смог декодировать cyber.png");
+                    return;
+                }
+
+                _cachedTestTexture = tex;
+                Plugin.Logger.LogInfo($"TailorTrader PROBE: тестовая текстура cyber.png загружена ({tex.width}x{tex.height}).");
+            }
+
+            var material = renderer.material; // .material (не sharedMaterial) — создаёт свою копию, не трогает чужие объекты с тем же материалом
+            material.mainTexture = _cachedTestTexture;
+
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: тестовая текстура применена на SkinnedMeshRenderer=\"{renderer.name}\".");
+        }
+        catch (Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: TryApplyTestTexture упал: {e}");
+        }
     }
 
     private static void Log(string label, object renderer)
