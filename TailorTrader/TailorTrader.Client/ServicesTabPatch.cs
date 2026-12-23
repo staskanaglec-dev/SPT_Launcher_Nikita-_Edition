@@ -100,7 +100,16 @@ public static class ServicesTabPatch
     // или нет) в момент открытия "Услуги" у Маши — чтобы понять, с чем вообще работать дальше.
     [HarmonyPatch(typeof(ServicesScreen), nameof(ServicesScreen.Show))]
     [HarmonyPostfix]
-    public static void ServicesScreenShow_Postfix(ServicesScreen __instance, Trader trader)
+    public static void ServicesScreenShow_Postfix(
+        ServicesScreen __instance,
+        Trader trader,
+        Profile profile,
+        InventoryController inventoryController,
+        IHealthController healthController,
+        QuestBook quests,
+        AchievementsBook achievements,
+        ItemUiContext context,
+        IEftSession session)
     {
         if (trader == null || trader.Id != Plugin.TailorTraderId)
         {
@@ -113,16 +122,30 @@ public static class ServicesTabPatch
             Plugin.Logger.LogInfo(
                 $"TailorTrader PROBE: ServicesScreen.Show для Маши — TacticalClothingView в сцене: {found.Length}");
 
-            for (int i = 0; i < found.Length; i++)
+            if (found.Length == 0)
             {
-                var v = found[i];
-                Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE:   [{i}] GameObject=\"{v.gameObject.name}\" activeSelf={v.gameObject.activeSelf} activeInHierarchy={v.gameObject.activeInHierarchy} parent={(v.transform.parent != null ? v.transform.parent.name : "null")}");
+                Plugin.Logger.LogWarning("TailorTrader PROBE: TacticalClothingView не найден в сцене — активировать нечего.");
+                return;
             }
 
-            var currentView = __instance._currentServiceView;
-            Plugin.Logger.LogInfo(
-                $"TailorTrader PROBE: ServicesScreen._currentServiceView = {(currentView != null ? currentView.GetType().Name : "null")}");
+            var view = found[0];
+
+            // Активация этого конкретного объекта у "родных" трейдеров (Барахольщика), судя по всему,
+            // захардкожена где-то в другом месте (не через CheckAvailable — он для нашего трейдера ни
+            // разу не вызывается). Поэтому включаем и показываем его сами, вручную, в обход этой логики.
+            view.gameObject.SetActive(true);
+
+            var offlineHealthController = healthController as OfflineHealthController;
+            if (offlineHealthController == null)
+            {
+                Plugin.Logger.LogWarning(
+                    $"TailorTrader PROBE: healthController не приводится к OfflineHealthController (реальный тип: {healthController?.GetType().Name ?? "null"})");
+            }
+
+            view.Show(trader, profile, inventoryController, offlineHealthController, quests, achievements, context, session);
+            __instance._currentServiceView = view;
+
+            Plugin.Logger.LogInfo("TailorTrader PROBE: TacticalClothingView активирован и показан вручную для Маши.");
         }
         catch (System.Exception e)
         {
