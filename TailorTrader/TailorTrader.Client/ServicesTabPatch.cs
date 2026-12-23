@@ -142,6 +142,47 @@ public static class ServicesTabPatch
     // Так прицел всегда геометрически верный на любом уровне зума, а не подобран на глаз.
     private static MeshRenderer _helmetRendererForAim;
 
+    private static void DumpPreviewRawImage(RenderTexture targetTexture)
+    {
+        try
+        {
+            if (targetTexture == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: DumpPreviewRawImage — у камеры нет targetTexture.");
+                return;
+            }
+
+            var rawImages = UnityEngine.Object.FindObjectsOfType<UnityEngine.UI.RawImage>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: RawImage в сцене: {rawImages.Length}, ищу с texture==\"{targetTexture.name}\"...");
+            for (int i = 0; i < rawImages.Length; i++)
+            {
+                var ri = rawImages[i];
+                if (ri == null || ri.texture != targetTexture) continue;
+
+                var rt = ri.rectTransform;
+                var parent = rt.parent;
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   НАЙДЕН RawImage GameObject=\"{ri.gameObject.name}\" sizeDelta={rt.sizeDelta} anchorMin={rt.anchorMin} anchorMax={rt.anchorMax} anchoredPos={rt.anchoredPosition} siblingIndex={rt.GetSiblingIndex()} родитель=\"{(parent != null ? parent.name : "null")}\"");
+
+                if (parent != null)
+                {
+                    Plugin.Logger.LogInfo($"TailorTrader PROBE:   прямые дети родителя \"{parent.name}\" ({parent.childCount}):");
+                    for (int c = 0; c < parent.childCount; c++)
+                    {
+                        var sib = parent.GetChild(c);
+                        var sibRt = sib as RectTransform;
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE:     сосед[{c}] GameObject=\"{sib.name}\" sizeDelta={(sibRt != null ? sibRt.sizeDelta.ToString() : "n/a")} siblingIndex={sib.GetSiblingIndex()}");
+                    }
+                }
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpPreviewRawImage упал: {e}");
+        }
+    }
+
     private static Camera FindPreviewCamera()
     {
         var cameras = Camera.allCameras; // только активные камеры — дешевле, чем FindObjectsOfType(true)
@@ -180,6 +221,12 @@ public static class ServicesTabPatch
                     _previewCameraOriginalLocalRot = _previewCamera.transform.localRotation;
                     Plugin.Logger.LogInfo(
                         $"TailorTrader PROBE: камера превью найдена, исходный fov={_previewCameraOriginalFov}, localPos={_previewCameraOriginalLocalPos}");
+
+                    // Стасян показал скриншотом: при сильном зуме плечи/рюкзак обрезаются по жёсткой
+                    // вертикальной рамке — это не порядок отрисовки UI, а просто размер самого
+                    // RawImage/RenderTexture, в который рисует эта камера. Ищем этот RawImage по
+                    // его texture (= targetTexture камеры), чтобы понять, что можно расширить.
+                    DumpPreviewRawImage(_previewCamera.targetTexture);
                 }
             }
 
