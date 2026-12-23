@@ -672,21 +672,25 @@ public static class ServicesTabPatch
             {
                 try
                 {
+                    // ПОЛНЫЙ дамп без фильтра по содержимому — прошлый фильтрованный поиск по
+                    // подстроке "Тактическая одежда" не нашёл НИЧЕГО вообще (ни на Show(), ни здесь),
+                    // хотя строка точно видна на экране — подозрение, что либо текст лежит не в
+                    // TextMeshProUGUI.text напрямую (теги форматирования/регистр шрифта), либо это
+                    // вообще не TextMeshProUGUI. Логируем ВСЁ, что нашли, чтобы увидеть реальную
+                    // картину глазами, а не гадать с фильтром.
                     var allTexts = UnityEngine.Object.FindObjectsOfType<TMPro.TextMeshProUGUI>(true);
+                    Plugin.Logger.LogInfo($"TailorTrader PROBE: [поиск кнопки-строки] всего TextMeshProUGUI в сцене: {allTexts.Length}");
                     foreach (var t in allTexts)
                     {
-                        if (t.text != null && t.text.Contains("Тактическая одежда"))
+                        var path = new System.Text.StringBuilder(t.gameObject.name);
+                        var p = t.transform.parent;
+                        while (p != null)
                         {
-                            var path = new System.Text.StringBuilder(t.gameObject.name);
-                            var p = t.transform.parent;
-                            while (p != null)
-                            {
-                                path.Insert(0, p.name + "/");
-                                p = p.parent;
-                            }
-                            Plugin.Logger.LogInfo(
-                                $"TailorTrader PROBE: [поиск кнопки-строки] найден TextMeshProUGUI с текстом \"{t.text}\" по пути: {path}");
+                            path.Insert(0, p.name + "/");
+                            p = p.parent;
                         }
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE: [поиск кнопки-строки]   text=\"{t.text}\" activeInHierarchy={t.gameObject.activeInHierarchy} путь: {path}");
                     }
                 }
                 catch (System.Exception e)
