@@ -503,10 +503,11 @@ public static class ServicesTabPatch
                     if (cam != null)
                     {
                         _otherTraderShiftOriginalPos = cam.transform.position;
-                        // ВРЕМЕННО ОТКЛЮЧЕНО: проверяем, не сам ли этот сдвиг камеры ломает
-                        // клики/скролл у других торговцев (подозрение Стасяна подтвердилось —
-                        // без всего мода клики работают, значит ломаем именно МЫ чем-то глобальным).
-                        // cam.transform.position += cam.transform.right * OtherTraderRightShift;
+                        // A/B-тестирование завершено: настоящая причина поломки кликов/скролла
+                        // найдена и исправлена (см. WidenPlayerModelPreview/_previewCameraOriginalCapturedFor
+                        // — баг с перезаписью "исходного" anchorMax уже изменённым значением). Сдвиг
+                        // камеры тут был ни при чём — включаем обратно, 1.2 м подтверждено "четка".
+                        cam.transform.position += cam.transform.right * OtherTraderRightShift;
                         _otherTraderShiftApplied = true;
                         Plugin.Logger.LogInfo(
                             $"TailorTrader PROBE: сдвинули камеру для торговца (id={trader.Id}) вправо на {OtherTraderRightShift}, чтобы модель на экране ушла влево. Было pos={_otherTraderShiftOriginalPos}, стало pos={cam.transform.position}");
