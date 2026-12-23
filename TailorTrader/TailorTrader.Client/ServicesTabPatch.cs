@@ -95,10 +95,40 @@ public static class ServicesTabPatch
             // со своим материалом — отдельно от головы персонажа. Красим его в тестовую текстуру cyber.png,
             // чтобы проверить весь путь целиком именно на видимом превью в "Услугах".
             ApplyTestHelmetTexture(playerModelView.transform);
+
+            // Стасян просит вращение/зум модели (LMB/RMB-подсказки в углу уже родные, но, похоже,
+            // не подключены — список товаров пуст, и, видимо, именно он должен был их включить).
+            // Ищем в сцене уже существующий DragRotator (EFT.UI) — компонент, который крутит Transform
+            // по перетаскиванию мышкой (IDragHandler/IBeginDragHandler/IEndDragHandler) — и смотрим,
+            // включён ли он и на что нацелен.
+            DumpDragRotators(playerModelView.transform);
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
+        }
+    }
+
+    private static void DumpDragRotators(Transform playerModelRoot)
+    {
+        try
+        {
+            var rotators = UnityEngine.Object.FindObjectsOfType<DragRotator>(true);
+            Plugin.Logger.LogInfo($"TailorTrader PROBE: DragRotator в сцене: {rotators.Length}");
+
+            for (int i = 0; i < rotators.Length; i++)
+            {
+                var dr = rotators[i];
+                if (dr == null) continue;
+
+                var target = dr._target;
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE:   DragRotator[{i}] GameObject=\"{dr.gameObject.name}\" enabled={dr.enabled} activeInHierarchy={dr.gameObject.activeInHierarchy} _target={(target != null ? target.name : "null")}");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: DumpDragRotators упал: {e}");
         }
     }
 
