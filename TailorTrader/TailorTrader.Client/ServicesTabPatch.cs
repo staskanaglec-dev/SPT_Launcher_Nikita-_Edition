@@ -483,6 +483,31 @@ public static class ServicesTabPatch
         }
     }
 
+    // КЛЮЧЕВОЙ ФИКС: переключение между торговцами ВНУТРИ уже открытого экрана "Тактическая
+    // одежда" не вызывает повторно ни Show(), ни Close() — подтверждено логами (откат в Update()
+    // либо не успевал сработать, либо вообще не фиксировался в логе при живом тесте). Судя по
+    // дампу методов TacticalClothingView, именно ShowOffers(Trader trader) — то, что реально
+    // вызывается при смене торговца (подгружает его предложения). Ловим это ПРЕФИКСОМ: новый
+    // trader известен ДО начала перерисовки, и если это не Маша — сразу откатываем зум камеры и
+    // расширение PlayerModelPreview, не дожидаясь следующего кадра Update().
+    [HarmonyPatch(typeof(TacticalClothingView), nameof(TacticalClothingView.ShowOffers))]
+    [HarmonyPrefix]
+    public static void ShowOffers_Prefix(Trader trader)
+    {
+        try
+        {
+            if (trader == null || trader.Id != Plugin.TailorTraderId)
+            {
+                RestoreCameraAndPanelWidenIfNeeded();
+                _panelFixApplied = false;
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: ShowOffers_Prefix (откат зума/рамки) упал: {e}");
+        }
+    }
+
     // Возвращаем камере её исходный fov при закрытии экрана Маши — "Camera_inventory" переиспользуется
     // и другими экранами инвентаря, нельзя оставлять её суженной навсегда.
     [HarmonyPatch(typeof(TacticalClothingView), nameof(TacticalClothingView.Close))]

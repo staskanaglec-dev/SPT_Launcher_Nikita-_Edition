@@ -62,7 +62,7 @@ public class Plugin : BasePlugin
         // атрибуты, ссылающиеся на IL2CPP-типы, не всегда корректно читаются при автосканировании.
         // Поэтому патчим вручную, через AccessTools/Patch() — тот же typeof(), но не как
         // аргумент атрибута, а обычный код, резолвится надёжно.
-        void SafePatch(string label, System.Reflection.MethodInfo original, HarmonyMethod postfix)
+        void SafePatch(string label, System.Reflection.MethodInfo original, HarmonyMethod postfix, HarmonyMethod prefix = null)
         {
             try
             {
@@ -72,7 +72,7 @@ public class Plugin : BasePlugin
                     return;
                 }
 
-                harmony.Patch(original, postfix: postfix);
+                harmony.Patch(original, prefix: prefix, postfix: postfix);
                 Logger.LogInfo($"TailorTrader: запатчен метод {label}");
             }
             catch (System.Exception e)
@@ -105,6 +105,18 @@ public class Plugin : BasePlugin
             "TacticalClothingView.Close",
             AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.Close)),
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.Close_Postfix)));
+
+        // ВАЖНО: переключение между торговцами ВНУТРИ уже открытого экрана "Тактическая одежда"
+        // не вызывает ни Show(), ни Close() повторно — подтверждено логами (откат в Update()
+        // срабатывал слишком поздно/не срабатывал вовсе). Судя по дампу методов, именно
+        // ShowOffers(Trader trader) — это то, что реально вызывается при смене торговца (подгружает
+        // предложения нового трейдера). Патчим его ПРЕФИКСОМ: получаем новый trader ДО того, как
+        // что-либо начнёт перерисовываться, и если это не Маша — сразу откатываем зум/расширение.
+        SafePatch(
+            "TacticalClothingView.ShowOffers",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.ShowOffers)),
+            null,
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ShowOffers_Prefix)));
 
         SafePatch(
             "ServicesScreen.Show",
