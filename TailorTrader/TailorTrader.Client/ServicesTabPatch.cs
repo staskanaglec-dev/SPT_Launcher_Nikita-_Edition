@@ -68,6 +68,10 @@ public static class ServicesTabPatch
         Profile profile,
         InventoryController inventoryController)
     {
+        // ДИАГНОСТИКА: проверяем сам факт вызова Show() при переключении между вкладками торговцев.
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: Show_Postfix СРАБОТАЛ (trader={trader?.Id ?? "null"}). _previewCamera(кэш)={(_previewCamera == null ? "null" : "не null")}");
+
         // ВАЖНО: этот экран (TacticalClothingView) общий для ВСЕХ торговцев — Show() вызывается
         // заново при переключении между вкладками/торговцами, а Close() при этом не всегда успевает
         // отработать (если юнити просто подменяет контент того же объекта). Поэтому расширение
@@ -393,11 +397,36 @@ public static class ServicesTabPatch
         // КАЖДУЮ смену (не каждый кадр, чтобы не спамить), чтобы увидеть, когда именно (и меняется
         // ли вообще) это поле при переключении торговца внутри уже открытого экрана.
         string currentTraderId = trader?.Id ?? "<null>";
-        if (currentTraderId != _lastSeenTraderId)
+        bool traderJustChanged = currentTraderId != _lastSeenTraderId;
+        if (traderJustChanged)
         {
             Plugin.Logger.LogInfo(
                 $"TailorTrader PROBE: __instance._trader сменился: \"{_lastSeenTraderId}\" -> \"{currentTraderId}\"");
             _lastSeenTraderId = currentTraderId;
+
+            // ДИАГНОСТИКА (новая): независимо от того, видели ли мы _previewCamera != null
+            // (т.е. независимо от wasOnMasha ниже) — смотрим, в каком состоянии камера/RawImage
+            // находятся ПРЯМО СЕЙЧАС, сразу после смены трейдера, ДО нашего отката. Если
+            // Close_Postfix или Show_Postfix уже всё откатили сами (тихо, без логов) — это
+            // покажет, остался ли зум/расширение, даже если _previewCamera у нас уже null.
+            try
+            {
+                var camNow = FindPreviewCamera();
+                if (camNow != null)
+                {
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: [смена трейдера] состояние камеры ДО нашего отката: fov={camNow.fieldOfView}, localPos={camNow.transform.localPosition}, localRot={camNow.transform.localRotation.eulerAngles}; _previewCamera(кэш)={(_previewCamera == null ? "null" : "не null")}");
+                    DumpPreviewRawImage(camNow.targetTexture);
+                }
+                else
+                {
+                    Plugin.Logger.LogWarning("TailorTrader PROBE: [смена трейдера] FindPreviewCamera() вернул null.");
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"TailorTrader PROBE: [смена трейдера] диагностика камеры упала: {e}");
+            }
         }
 
         if (trader == null || trader.Id != Plugin.TailorTraderId)
@@ -620,6 +649,11 @@ public static class ServicesTabPatch
     [HarmonyPostfix]
     public static void Close_Postfix(TacticalClothingView __instance)
     {
+        // ДИАГНОСТИКА: раньше считали, что Close() не вызывается при переключении между вкладками
+        // торговцев внутри уже открытого экрана, но ни разу не логировали сам факт вызова этого
+        // метода — проверяем это напрямую.
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: Close_Postfix СРАБОТАЛ. _previewCamera(кэш)={(_previewCamera == null ? "null" : "не null")}");
         try
         {
             if (_previewCamera != null)
