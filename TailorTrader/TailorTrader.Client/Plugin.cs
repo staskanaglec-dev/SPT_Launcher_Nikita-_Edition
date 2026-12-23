@@ -1,3 +1,4 @@
+using System.Linq;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
@@ -27,13 +28,38 @@ public class Plugin : BasePlugin
     {
         Logger = Log;
 
+        var asm = System.Reflection.Assembly.GetExecutingAssembly();
+
+        // Диагностика: проверяем, не падает ли сама asm.GetTypes() из-за IL2CPP-специфики
+        // (известная засада BepInEx/Il2CppInterop — Harmony может тихо проглотить такое
+        // исключение внутри PatchAll() и просто ничего не запатчить).
+        try
+        {
+            var types = asm.GetTypes();
+            Logger.LogInfo($"TailorTrader: asm.GetTypes() -> {types.Length} типов, из них: "
+                + string.Join(", ", types.Where(t => t != null).Select(t => t.Name)));
+        }
+        catch (System.Reflection.ReflectionTypeLoadException rtle)
+        {
+            Logger.LogError($"TailorTrader: asm.GetTypes() упал с ReflectionTypeLoadException. "
+                + $"Загружено успешно: {rtle.Types.Count(t => t != null)} из {rtle.Types.Length}.");
+            foreach (var le in rtle.LoaderExceptions)
+            {
+                Logger.LogError($"TailorTrader:   LoaderException: {le}");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Logger.LogError($"TailorTrader: asm.GetTypes() упал с {e}");
+        }
+
         var harmony = new Harmony("com.stas.tailortrader.client");
         try
         {
             // ВАЖНО: PatchAll() без аргумента полагается на Assembly.GetCallingAssembly(),
             // а в BepInEx/IL2CppInterop это не всегда резолвится в саму сборку плагина —
             // поэтому указываем сборку явно.
-            harmony.PatchAll(System.Reflection.Assembly.GetExecutingAssembly());
+            harmony.PatchAll(asm);
             var patchedMethods = harmony.GetPatchedMethods();
             foreach (var m in patchedMethods)
             {
