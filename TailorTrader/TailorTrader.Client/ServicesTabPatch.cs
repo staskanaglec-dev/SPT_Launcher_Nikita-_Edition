@@ -171,6 +171,9 @@ public static class ServicesTabPatch
     // в Show_Postfix, выполняется один раз в Update_Postfix (на Show() объект ещё не готов).
     private static bool _rowSearchDone;
 
+    // Диагностика бага "ПКМ прячет экипировку" — см. комментарий у места использования ниже.
+    private static bool _lastFullyEquippedProbe = true;
+
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
     // Это НЕ связано с зумом/расширением Маши (подтверждено логом — к моменту переключения они
@@ -810,6 +813,25 @@ public static class ServicesTabPatch
                     Plugin.Logger.LogError($"TailorTrader PROBE: переименование строки-кнопки списка услуг упало: {e}");
                     _rowSearchDone = true;
                 }
+            }
+
+            // Стасян попросил: по ПКМ родная игра сейчас прячет ВСЮ экипировку (броник/каску/очки),
+            // оставляя только оружие в руках — хочет наоборот: экипировка остаётся, прячется оружие.
+            // Логика ПКМ ("раздевание") целиком ванильная, внутри самого TacticalClothingView.Update()
+            // (не в нашем постфиксе) — IL недоступен через дамп метаданных (видны только сигнатуры),
+            // поэтому СНАЧАЛА диагностика: следим за полями-кандидатами каждый кадр, чтобы увидеть,
+            // что именно меняется при зажатии/отпускании ПКМ, прежде чем патчить вслепую.
+            if (__instance._fullyEquipped != _lastFullyEquippedProbe)
+            {
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [раздевание] _fullyEquipped изменился: {_lastFullyEquippedProbe} -> {__instance._fullyEquipped} (isOverPlayerModel={__instance._isOverPlayerModel}, RMB сейчас зажата={Input.GetMouseButton(1)})");
+                _lastFullyEquippedProbe = __instance._fullyEquipped;
+            }
+
+            if (Input.GetMouseButtonDown(1) || Input.GetMouseButtonUp(1))
+            {
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [раздевание] РКМ {(Input.GetMouseButtonDown(1) ? "нажата" : "отпущена")}. _fullyEquipped={__instance._fullyEquipped}, isOverPlayerModel={__instance._isOverPlayerModel}, _currentEnterIndex={__instance._currentEnterIndex}");
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
