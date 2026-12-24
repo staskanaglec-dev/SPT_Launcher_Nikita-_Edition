@@ -295,8 +295,16 @@ public static class ServicesTabPatch
             var poser = pmv.ModelPlayerPoser;
             if (poser == null)
             {
-                Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] ModelPlayerPoser == null — позу поменять не могу.");
-                return;
+                // Свойство ModelPlayerPoser пустое даже при animateWeapon=true — похоже, поле
+                // просто не записывается в этом экране. Ищем сам компонент MenuPlayerPoser
+                // напрямую по иерархии модели — может, он там есть, просто не присвоен в поле.
+                poser = pmv.GetComponentInChildren<MenuPlayerPoser>(true);
+                if (poser == null)
+                {
+                    Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] MenuPlayerPoser не найден ни через свойство, ни через GetComponentInChildren — этот экран его, похоже, вообще не создаёт.");
+                    return;
+                }
+                Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] MenuPlayerPoser найден напрямую через GetComponentInChildren (свойство было пустым).");
             }
 
             if (hidden)
