@@ -250,6 +250,10 @@ public static class ServicesTabPatch
     // но весь кадр при повороте немного отъезжает назад/меняет масштаб).
     private const float CameraOrbitRadiusMultiplier = 2.2f;
 
+    // Throttle для диагностического лога орбиты камеры (см. Update_Postfix) — чтобы не спамить
+    // лог каждый кадр, пишем не чаще раза в ~0.5с.
+    private static float _lastCameraOrbitDiagLogTime = -999f;
+
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
     // "Weapon_root" — это ОБЩЕЕ имя узла оружейного рига (не завязано на конкретную модель оружия,
@@ -1450,6 +1454,20 @@ public static class ServicesTabPatch
 
                 if (_previewCamera != null && !Mathf.Approximately(_cameraOrbitYawDegrees, 0f))
                 {
+                    // ДИАГНОСТИКА (временно): проверяем, не сбрасывает ли что-то ещё localPosition
+                    // камеры МЕЖДУ нашими кадрами (например отдельный скрипт камеры в LateUpdate,
+                    // который выполняется ПОСЛЕ нашего Harmony-постфикса на Update()). Если
+                    // "ДО нашей записи" из кадра в кадр всегда близко к исходным (0.00,-0.20,0.49),
+                    // а не к тому, что мы поставили кадром раньше — значит кто-то сбрасывает её
+                    // раньше следующего нашего кадра, и чинить нужно другим хуком (LateUpdate/
+                    // OnPreCull на самой камере), а не Update() у TacticalClothingView.
+                    if (Time.realtimeSinceStartup - _lastCameraOrbitDiagLogTime > 0.5f)
+                    {
+                        _lastCameraOrbitDiagLogTime = Time.realtimeSinceStartup;
+                        Vector3 curPos = _previewCamera.transform.localPosition;
+                        Plugin.Logger.LogInfo($"TailorTrader PROBE: [орбита] ДО записи в этом кадре localPos=({curPos.x:F2}, {curPos.y:F2}, {curPos.z:F2}), yaw={_cameraOrbitYawDegrees:F1}, оригинал=({_previewCameraOriginalLocalPos.x:F2}, {_previewCameraOriginalLocalPos.y:F2}, {_previewCameraOriginalLocalPos.z:F2})");
+                    }
+
                     // Лог (BepInEx/LogOutput.log) подтвердил: localPos=(0.00, -0.20, 0.49) —
                     // камера сидит СТРОГО на оси Z родителя (X=0), т.е. горизонтальный радиус
                     // орбиты = |Z| = 0.49. Сам поворот оказался МАТЕМАТИЧЕСКИ ПРАВИЛЬНЫМ (это
