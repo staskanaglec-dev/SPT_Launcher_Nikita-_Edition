@@ -55,50 +55,6 @@ public static class ServicesTabPatch
         }
     }
 
-    // Стасян (2026-12-24): по ПКМ ваниль прячет ВСЮ экипировку (броник/каску/очки), оставляя только
-    // оружие в руках — хочет наоборот: экипировка остаётся, прячется оружие. Диагностика (см. лог)
-    // подтвердила: при каждом НАЖАТИИ ПКМ (не удержании) поле _fullyEquipped переключается
-    // True<->False, и именно от него зависит, показана ли экипировка. Шаг 1 (этот патч): для Маши
-    // НИКОГДА не даём полю стать false — экипировка просто перестаёт прятаться. Шаг 2 (отдельно,
-    // после проверки этого шага) — спрятать оружие по тому же клику вместо неё.
-    //
-    // ПРОВЕРЕНО НЕ СРАБОТАЛО: лог со строкой "подменяю на true" НИ РАЗУ не появился, хотя
-    // экипировка по-прежнему пропадала — значит ванильный код пишет в поле НЕ через этот managed
-    // сеттер (типично для IL2CPP: нативный код может писать в поле напрямую по смещению, а
-    // get_/set_-обёртки существуют только для НАШЕГО managed-кода). Патч не удаляю (безвреден),
-    // но полагаться на него нельзя — ищем настоящее место обработки клика.
-    [HarmonyPatch(typeof(TacticalClothingView), "set__fullyEquipped")]
-    [HarmonyPrefix]
-    public static void SetFullyEquipped_Prefix(TacticalClothingView __instance, ref bool p0)
-    {
-        if (__instance._trader != null && __instance._trader.Id == Plugin.TailorTraderId && !p0)
-        {
-            Plugin.Logger.LogInfo(
-                "TailorTrader PROBE: [раздевание] попытка выставить _fullyEquipped=false у Маши — подменяю на true (экипировка остаётся).");
-            p0 = true;
-        }
-    }
-
-    // Кандидаты на обработчик самого клика ПКМ — компилятор сгенерировал их как лямбды №42
-    // ВНУТРИ TacticalClothingView.Show() (видно по имени), берущие PointerEventData — типичная
-    // форма EventTrigger-колбэка на PointerDown/PointerUp. Пока только логируем (ничего не
-    // блокируем), чтобы подтвердить, что это действительно ПКМ-обработчики, прежде чем патчить.
-    [HarmonyPatch(typeof(TacticalClothingView), "_Show_b__42_0")]
-    [HarmonyPrefix]
-    public static void ShowLambda0_Prefix(TacticalClothingView __instance, UnityEngine.EventSystems.PointerEventData _)
-    {
-        Plugin.Logger.LogInfo(
-            $"TailorTrader PROBE: [раздевание] _Show_b__42_0 сработала. button={_?.button}, trader={__instance._trader?.Id ?? "null"}, _fullyEquipped={__instance._fullyEquipped}");
-    }
-
-    [HarmonyPatch(typeof(TacticalClothingView), "_Show_b__42_1")]
-    [HarmonyPrefix]
-    public static void ShowLambda1_Prefix(TacticalClothingView __instance, UnityEngine.EventSystems.PointerEventData _)
-    {
-        Plugin.Logger.LogInfo(
-            $"TailorTrader PROBE: [раздевание] _Show_b__42_1 сработала. button={_?.button}, trader={__instance._trader?.Id ?? "null"}, _fullyEquipped={__instance._fullyEquipped}");
-    }
-
     // Этап 2: у Маши этот экран не должен показывать "голое тело под одежду" (ванильная логика
     // Show() собирает _emptyProfile для примерки шмоток) — нам нужен РЕАЛЬНЫЙ профиль игрока с его
     // настоящим снаряжением (ради этого всё и затевалось — см. переписку: игрок не видит свою
@@ -217,6 +173,10 @@ public static class ServicesTabPatch
 
     // Диагностика бага "ПКМ прячет экипировку" — см. комментарий у места использования ниже.
     private static bool _lastFullyEquippedProbe = true;
+
+    // Шаг 2 (независимо от отката экипировки выше): переключается по ПКМ, пока не находим и не
+    // прячем реальный рендерер оружия — см. комментарий у места использования.
+    private static bool _weaponHiddenForMasha;
 
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
@@ -862,20 +822,47 @@ public static class ServicesTabPatch
             // Стасян попросил: по ПКМ родная игра сейчас прячет ВСЮ экипировку (броник/каску/очки),
             // оставляя только оружие в руках — хочет наоборот: экипировка остаётся, прячется оружие.
             // Логика ПКМ ("раздевание") целиком ванильная, внутри самого TacticalClothingView.Update()
-            // (не в нашем постфиксе) — IL недоступен через дамп метаданных (видны только сигнатуры),
-            // поэтому СНАЧАЛА диагностика: следим за полями-кандидатами каждый кадр, чтобы увидеть,
-            // что именно меняется при зажатии/отпускании ПКМ, прежде чем патчить вслепую.
+            // (не в нашем постфиксе), и перехватить её не вышло: ни патч сеттера set__fullyEquipped
+            // (Harmony упал с "IL Compile Error" — IL2CPP не даёт так патчить), ни лямбды
+            // _Show_b__42_0/1 (Il2CppInterop предупредил: эти маленькие функции заинлайнены, вызов
+            // идёт в обход патча — и правда, сработали не на ту кнопку). Поэтому боремся со
+            // СЛЕДСТВИЕМ, не с причиной: раз наш Update_Postfix видит _fullyEquipped КАЖДЫЙ кадр
+            // (уже после того как ваниль его поменяла и перерисовала модель), в тот же кадр тут же
+            // откатываем значение обратно на true и просим экран перерисоваться заново с экипировкой
+            // — Unity ещё не успел отрендерить кадр на экран, так что визуально "раздевание" не
+            // должно быть заметно вообще. Заодно чинит доп.баг: при "раздетой" модели шлем (и
+            // _helmetRendererForAim для прицела зума) пропадает, из-за чего зум целится в пустоту
+            // и экран чернеет (Стасян прислал скриншот) — раз экипировка больше не прячется, шлем
+            // всегда на месте, и это тоже должно пройти само собой.
             if (__instance._fullyEquipped != _lastFullyEquippedProbe)
             {
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE: [раздевание] _fullyEquipped изменился: {_lastFullyEquippedProbe} -> {__instance._fullyEquipped} (isOverPlayerModel={__instance._isOverPlayerModel}, RMB сейчас зажата={Input.GetMouseButton(1)})");
                 _lastFullyEquippedProbe = __instance._fullyEquipped;
+
+                if (!__instance._fullyEquipped)
+                {
+                    try
+                    {
+                        __instance._fullyEquipped = true;
+                        __instance.ShowPreview();
+                        Plugin.Logger.LogInfo(
+                            "TailorTrader PROBE: [раздевание] откатил _fullyEquipped обратно на true и вызвал ShowPreview() — экипировка не должна была успеть пропасть визуально.");
+                    }
+                    catch (System.Exception e)
+                    {
+                        Plugin.Logger.LogError($"TailorTrader PROBE: [раздевание] откат через ShowPreview() упал: {e}");
+                    }
+                }
             }
 
-            if (Input.GetMouseButtonDown(1) || Input.GetMouseButtonUp(1))
+            // ПКМ больше не "раздевает" (откатываем выше) — вместо этого на каждое нажатие (не
+            // удержание) переключаем видимость ТОЛЬКО оружия в руках (шаг 2, отдельный флаг).
+            if (Input.GetMouseButtonDown(1) && __instance._isOverPlayerModel)
             {
+                _weaponHiddenForMasha = !_weaponHiddenForMasha;
                 Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE: [раздевание] РКМ {(Input.GetMouseButtonDown(1) ? "нажата" : "отпущена")}. _fullyEquipped={__instance._fullyEquipped}, isOverPlayerModel={__instance._isOverPlayerModel}, _currentEnterIndex={__instance._currentEnterIndex}");
+                    $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha} (следующий шаг — найти и реально спрятать сам рендерер оружия).");
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
