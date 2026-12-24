@@ -1352,8 +1352,18 @@ public static class ServicesTabPatch
             {
                 _lastRotationDiagLogTime = Time.time;
                 var rot = __instance._rotator;
+                var dragTrigger = __instance._dragTrigger;
+                // НАЙДЕНО (metadump): вращение на самом деле тянет не опрос мыши в Update(), а
+                // отдельный UI-компонент EFT.UI.DragTrigger (__instance._dragTrigger, реализует
+                // IDragHandler через EventSystem) — у него есть событие onDrag (с бэкинг-полем
+                // onDragField), на которое, судя по всему, ОДИН РАЗ подписывается сам
+                // TacticalClothingView.Show(). У DragTrigger есть свой OnDisable() — то есть он явно
+                // что-то чистит при отключении объекта. Если _dragTrigger (или его GameObject)
+                // пересоздаётся/отключается при пересборке модели — подписка потеряется НАВСЕГДА,
+                // а наш обходной путь никогда её не восстановит. Проверяем: жив ли сам объект,
+                // совпадает ли его instance id между состояниями, и есть ли подписчики у onDrag.
                 Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE: [вращение-диагностика] hiddenForMasha={_weaponHiddenForMasha} isOverPlayerModel={__instance._isOverPlayerModel} ЛКМ={Input.GetMouseButton(0)} ПКМ={Input.GetMouseButton(1)} rotator!=null={rot != null} CurrentYaw={(rot != null ? rot.CurrentYaw.ToString() : "n/a")} rotatorTarget={(rot != null && rot._rotator != null ? rot._rotator.GetInstanceID().ToString() : "null")} playerModelViewTransform={(__instance._playerModelView != null ? __instance._playerModelView.transform.GetInstanceID().ToString() : "null")}");
+                    $"TailorTrader PROBE: [вращение-диагностика] hiddenForMasha={_weaponHiddenForMasha} isOverPlayerModel={__instance._isOverPlayerModel} ЛКМ={Input.GetMouseButton(0)} ПКМ={Input.GetMouseButton(1)} rotator!=null={rot != null} CurrentYaw={(rot != null ? rot.CurrentYaw.ToString() : "n/a")} rotatorTarget={(rot != null && rot._rotator != null ? rot._rotator.GetInstanceID().ToString() : "null")} playerModelViewTransform={(__instance._playerModelView != null ? __instance._playerModelView.transform.GetInstanceID().ToString() : "null")} dragTrigger!=null={dragTrigger != null} dragTriggerId={(dragTrigger != null ? dragTrigger.GetInstanceID().ToString() : "null")} dragTriggerGO.activeInHierarchy={(dragTrigger != null ? dragTrigger.gameObject.activeInHierarchy.ToString() : "n/a")} onDragField!=null={(dragTrigger != null ? (dragTrigger.onDragField != null).ToString() : "n/a")}");
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
