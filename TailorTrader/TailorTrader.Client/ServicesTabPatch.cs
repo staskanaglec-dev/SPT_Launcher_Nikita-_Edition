@@ -202,6 +202,83 @@ public static class ServicesTabPatch
     private const string MashaHeaderTitle = "Бутик";
     private const string MashaServiceRowTitle = "Дизайнерская Экипировка";
 
+    // Стасян попросил скрыть у Маши (скриншот с зелёными рамками, 2026-12-24): подписи "Верх"/"Низ"
+    // над колонками, переключатели стороны BEAR/USEC + разделитель + дропдаун "Все" + замок
+    // (ExternalObtainButton — открывает покупку предмета "снаружи", когда он заблокирован), и
+    // подсказки LMB/RMB снизу слева (весь "Control" — там по дампу только "Row"/"Row (1)", больше
+    // ничего). Пути найдены дампом DumpPanelBackgrounds (см. лог: "Header" содержит Image/Title/
+    // Spacer/Side/BearSideToggle/UsecSideToggle/Separator/Dropdown/ExternalObtainButton). Экран
+    // общий для всех торговцев — та же история, что и с Header/Title: прячем только у Маши,
+    // возвращаем видимость при уходе на другого трейдера.
+    private static readonly string[] HideForMashaPaths =
+    {
+        "Header/Side",
+        "Header/BearSideToggle",
+        "Header/UsecSideToggle",
+        "Header/Separator",
+        "Header/Dropdown",
+        "Header/ExternalObtainButton",
+        "Control",
+        "Lists/UpperBody/Title",
+        "Lists/LowerBody/Title",
+    };
+
+    private static System.Collections.Generic.List<GameObject> _hiddenForMasha;
+
+    private static void HideFilterAndHintsForMasha(Transform viewRoot)
+    {
+        if (_hiddenForMasha != null)
+        {
+            // Уже скрыто в эту сессию Маши — не ищем повторно каждый кадр.
+            return;
+        }
+
+        var hidden = new System.Collections.Generic.List<GameObject>();
+        try
+        {
+            foreach (var path in HideForMashaPaths)
+            {
+                var t = viewRoot.Find(path);
+                if (t == null)
+                {
+                    Plugin.Logger.LogWarning($"TailorTrader PROBE: HideFilterAndHintsForMasha — \"{path}\" не найден.");
+                    continue;
+                }
+
+                t.gameObject.SetActive(false);
+                hidden.Add(t.gameObject);
+                Plugin.Logger.LogInfo($"TailorTrader PROBE: скрыт для Маши \"{path}\".");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: HideFilterAndHintsForMasha упал: {e}");
+        }
+
+        _hiddenForMasha = hidden;
+    }
+
+    // Возвращает видимость всему, что спрятали для Маши — вызывается там же, где откатывается
+    // заголовок (_headerTitleText), т.е. и при настоящем Close(), и при обнаружении смены трейдера.
+    private static void RestoreHiddenForMashaIfNeeded()
+    {
+        if (_hiddenForMasha == null)
+        {
+            return;
+        }
+
+        foreach (var go in _hiddenForMasha)
+        {
+            if (go != null)
+            {
+                go.SetActive(true);
+            }
+        }
+
+        Plugin.Logger.LogInfo("TailorTrader PROBE: видимость скрытых у Маши элементов (Верх/Низ, фильтр, Control) возвращена.");
+        _hiddenForMasha = null;
+    }
+
     private static RectTransform _previewRect;
     private static Vector2 _previewRectOriginalAnchorMax;
     private static int _previewRectOriginalSiblingIndex;
@@ -294,6 +371,8 @@ public static class ServicesTabPatch
                 _headerTitleText.text = _headerTitleOriginalText;
                 _headerTitleText = null;
             }
+
+            RestoreHiddenForMashaIfNeeded();
         }
         catch (System.Exception e)
         {
@@ -667,6 +746,7 @@ public static class ServicesTabPatch
                         WidenPlayerModelPreview(viewRoot);
                         DumpPanelBackgrounds(viewRoot);
                         RenameHeaderTitle(viewRoot);
+                        HideFilterAndHintsForMasha(viewRoot);
                         _panelFixApplied = true;
                     }
                 }
@@ -820,6 +900,8 @@ public static class ServicesTabPatch
             {
                 _headerTitleText.text = _headerTitleOriginalText;
             }
+
+            RestoreHiddenForMashaIfNeeded();
         }
         catch (System.Exception e)
         {
@@ -832,6 +914,7 @@ public static class ServicesTabPatch
             _previewRect = null;
             _previewFrameRect = null;
             _headerTitleText = null;
+            _hiddenForMasha = null;
         }
     }
 
