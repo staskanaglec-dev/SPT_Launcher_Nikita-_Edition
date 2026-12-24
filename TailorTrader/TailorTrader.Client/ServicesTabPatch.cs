@@ -106,8 +106,11 @@ public static class ServicesTabPatch
 
             // Нашли настоящий шлем: обычный (не skinned) MeshRenderer "item_equipment_helmet_crye_airframe_LOD0/1"
             // со своим материалом — отдельно от головы персонажа. Красим его в тестовую текстуру cyber.png,
-            // чтобы проверить весь путь целиком именно на видимом превью в "Услугах".
-            ApplyTestHelmetTexture(playerModelView.transform);
+            // чтобы проверить весь путь целиком именно на видимом превью в "Услугах". Одноразовый вызов
+            // ЗДЕСЬ почти всегда ловит момент, когда рендереров ещё 0 (та же гонка состояний, что была
+            // у прицела зума, — лог это подтвердил: за всю сессию ни разу не было "текстура применена",
+            // только "ни один рендерер airframe-шлема не найден"). Поэтому убрали отсюда — применяем
+            // теперь надёжно, с повтором по кадрам, в Update_Postfix (см. _helmetTextureApplied там же).
 
             // Вращение (XCoordRotation/_rotator) — родное, уже работает само по себе (подтвердил Стасян).
             // Камера/панели уже откачены выше, в RestoreCameraAndPanelWidenIfNeeded() — сбрасываем
@@ -138,6 +141,9 @@ public static class ServicesTabPatch
             // "рендереров внутри: 0" сразу после await Show()), поэтому ищем не один раз здесь, а
             // каждый кадр в Update_Postfix, пока не найдём (см. _helmetSearchDone там же).
             _helmetSearchDone = false;
+            // Тестовая текстура шлема — та же история: применяем не один раз здесь (см. выше), а
+            // повторно по кадрам в Update_Postfix, пока не получится (см. _helmetTextureApplied там же).
+            _helmetTextureApplied = false;
         }
         catch (System.Exception e)
         {
@@ -178,6 +184,7 @@ public static class ServicesTabPatch
     // Повторный поиск шлема для прицела зума, пока не найдём — см. комментарий у места сброса
     // (Show_Postfix) и у места использования (Update_Postfix).
     private static bool _helmetSearchDone;
+    private static bool _helmetTextureApplied;
 
     // Диагностика бага "ПКМ прячет экипировку" — см. комментарий у места использования ниже.
     private static bool _lastFullyEquippedProbe = true;
@@ -803,6 +810,17 @@ public static class ServicesTabPatch
                 {
                     _helmetSearchDone = true;
 
+                    // Та же гонка состояний ломала и тестовую текстуру шлема — Стасян заметил, что
+                    // она "слетела". На самом деле в этот раз она вообще НИ РАЗУ не применилась за
+                    // сессию (лог подтвердил: только "ни один рендерер airframe-шлема не найден" от
+                    // одноразового вызова в Show_Postfix, ни одного "текстура применена"). Раз шлем
+                    // только что нашёлся — значит модель точно загружена, пробуем применить текстуру
+                    // именно сейчас (если уже применяли в эту сборку модели — не повторяем).
+                    if (!_helmetTextureApplied && ApplyTestHelmetTexture(playerModelViewForHelmet.transform))
+                    {
+                        _helmetTextureApplied = true;
+                    }
+
                     // ДИАГНОСТИКА для шага 2 (спрятать оружие по ПКМ): модель к этому моменту точно
                     // уже загружена (раз шлем нашёлся) — дампим ВСЕ рендереры, чтобы увидеть, как
                     // называется рендерер оружия в руках (раньше дамп всегда ловил момент с 0
@@ -881,6 +899,11 @@ public static class ServicesTabPatch
                         // (сам поиск, с повторными попытками по кадрам, уже идёт чуть ниже в этом же
                         // методе — модель после ShowPreview() может прогрузиться не мгновенно).
                         _helmetSearchDone = false;
+
+                        // По той же причине тестовая текстура шлема тоже слетит на СВЕЖЕЙ модели —
+                        // сбрасываем флаг, чтобы блок ниже (вместе с поиском шлема для прицела)
+                        // переналожил её заново, как только рендереры снова появятся.
+                        _helmetTextureApplied = false;
                     }
                     catch (System.Exception e)
                     {
@@ -1170,7 +1193,11 @@ public static class ServicesTabPatch
         }
     }
 
-    private static void ApplyTestHelmetTexture(Transform root)
+    // Возвращает true только если текстура реально легла хотя бы на один рендерер — по этому
+    // возврату Update_Postfix решает, можно ли выставить _helmetTextureApplied и прекратить
+    // попытки (как и у FindHelmetRendererForAim, одного вызова сразу после Show()/ShowPreview()
+    // недостаточно — лог подтвердил, что рендереров там иногда ещё 0).
+    private static bool ApplyTestHelmetTexture(Transform root)
     {
         try
         {
@@ -1178,7 +1205,7 @@ public static class ServicesTabPatch
             if (tex == null)
             {
                 Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — тестовая текстура не загрузилась.");
-                return;
+                return false;
             }
 
             var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
@@ -1190,9 +1217,9 @@ public static class ServicesTabPatch
                 // Только сама "скорлупа" шлема — не рельсы/липучку (rail_shroud/velcro), у них свои
                 // материалы и это отдельная проба, не весь комплект сразу. ВАЖНО: это нарочно узкий
                 // фильтр ТОЛЬКО для тестовой текстуры (airframe) — на прицел зума (_helmetRendererForAim)
-                // он больше НЕ влияет, см. FindHelmetRendererForAim ниже (у Стасяна сейчас другой шлем,
-                // этот жёсткий фильтр никогда не совпадал бы — лог подтвердил "ни один не найден" всю
-                // сессию, из-за чего зум молча прицеливался исходным поворотом камеры, т.е. в пояс).
+                // он больше НЕ влияет, см. FindHelmetRendererForAim ниже. Сейчас у Стасяна как раз
+                // airframe, так что фильтр совпадает; если он сменит шлем на другой — applied==0 и
+                // предупреждение ниже всплывёт, это ожидаемо (значит просто сейчас не этот шлем).
                 if (!r.gameObject.name.StartsWith("item_equipment_helmet_crye_airframe_LOD")) continue;
 
                 var mat = r.material; // своя копия материала, не трогаем других
@@ -1205,11 +1232,15 @@ public static class ServicesTabPatch
             if (applied == 0)
             {
                 Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — ни один рендерер airframe-шлема не найден (ожидаемо, если сейчас надет другой шлем — это НЕ влияет на прицел зума).");
+                return false;
             }
+
+            return true;
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: ApplyTestHelmetTexture упал: {e}");
+            return false;
         }
     }
 
