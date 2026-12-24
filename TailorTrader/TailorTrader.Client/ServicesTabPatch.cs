@@ -134,6 +134,10 @@ public static class ServicesTabPatch
             // Клон строки-кнопки списка услуг — свежий при каждом открытии экрана, переименовываем
             // заново (см. комментарий у _rowSearchDone в Update_Postfix).
             _rowSearchDone = false;
+            // Прицел зума на шлем — модель иногда ещё не загружена к этому моменту (лог подтвердил:
+            // "рендереров внутри: 0" сразу после await Show()), поэтому ищем не один раз здесь, а
+            // каждый кадр в Update_Postfix, пока не найдём (см. _helmetSearchDone там же).
+            _helmetSearchDone = false;
         }
         catch (System.Exception e)
         {
@@ -170,6 +174,10 @@ public static class ServicesTabPatch
     // Диагностика: ищет кнопку-строку списка "Услуги" с текстом "Тактическая одежда" — сбрасывается
     // в Show_Postfix, выполняется один раз в Update_Postfix (на Show() объект ещё не готов).
     private static bool _rowSearchDone;
+
+    // Повторный поиск шлема для прицела зума, пока не найдём — см. комментарий у места сброса
+    // (Show_Postfix) и у места использования (Update_Postfix).
+    private static bool _helmetSearchDone;
 
     // Диагностика бага "ПКМ прячет экипировку" — см. комментарий у места использования ниже.
     private static bool _lastFullyEquippedProbe = true;
@@ -785,6 +793,18 @@ public static class ServicesTabPatch
                 }
             }
 
+            // Прицел зума на шлем — повторяем поиск каждый кадр, пока не найдём (модель грузится не
+            // мгновенно, см. комментарий у _helmetSearchDone). Как только нашли — больше не ищем,
+            // пока не произойдёт новый Show() (сброс в Show_Postfix).
+            if (!_helmetSearchDone)
+            {
+                var playerModelViewForHelmet = __instance._playerModelView;
+                if (playerModelViewForHelmet != null && FindHelmetRendererForAim(playerModelViewForHelmet.transform))
+                {
+                    _helmetSearchDone = true;
+                }
+            }
+
             if (!_rowSearchDone)
             {
                 // Строка-кнопка списка услуг, ведущая в этот экран, найдена (дампом пути):
@@ -849,17 +869,12 @@ public static class ServicesTabPatch
                         Plugin.Logger.LogInfo(
                             "TailorTrader PROBE: [раздевание] откатил _fullyEquipped обратно на true и вызвал ShowPreview() — экипировка не должна была успеть пропасть визуально.");
 
-                        // Стасян подтвердил: экипировка больше не пропадает, НО зум сломался — стал
-                        // целиться в пах. Причина: ShowPreview() пересобирает модель заново (новые
-                        // рендереры), и наш закэшированный _helmetRendererForAim (с ПРОШЛОЙ сборки
-                        // модели) либо уничтожен, либо смотрит не туда. Переискиваем шлем заново тем
-                        // же способом, что и при первом открытии экрана (ApplyTestHelmetTexture и
-                        // так пере-находит + пере-красит шлем — идемпотентно, повторный вызов безвреден).
-                        var playerModelView = __instance._playerModelView;
-                        if (playerModelView != null)
-                        {
-                            ApplyTestHelmetTexture(playerModelView.transform);
-                        }
+                        // ShowPreview() пересобирает модель заново (новые рендереры) — закэшированный
+                        // _helmetRendererForAim (с ПРОШЛОЙ сборки) теперь смотрит не туда. Сбрасываем
+                        // флаг, чтобы FindHelmetRendererForAim повторно нашёл шлем на СВЕЖЕЙ модели
+                        // (сам поиск, с повторными попытками по кадрам, уже идёт чуть ниже в этом же
+                        // методе — модель после ShowPreview() может прогрузиться не мгновенно).
+                        _helmetSearchDone = false;
                     }
                     catch (System.Exception e)
                     {
@@ -1103,6 +1118,52 @@ public static class ServicesTabPatch
         }
     }
 
+    // Универсальный поиск ЛЮБОГО надетого сейчас шлема (не привязан к конкретной модели, в отличие
+    // от ApplyTestHelmetTexture выше) — только для прицела зума. Ищем по подстроке "helmet" в имени
+    // (регистронезависимо), предпочитаем LOD0 (самый детальный, значит ближе к камере). Возвращает
+    // true, если что-то нашли и закэшировали в _helmetRendererForAim.
+    private static bool FindHelmetRendererForAim(Transform root)
+    {
+        try
+        {
+            var renderers = root.GetComponentsInChildren<MeshRenderer>(true);
+            MeshRenderer fallback = null;
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null || r.gameObject.name.IndexOf("helmet", System.StringComparison.OrdinalIgnoreCase) < 0)
+                {
+                    continue;
+                }
+
+                if (r.gameObject.name.EndsWith("LOD0"))
+                {
+                    _helmetRendererForAim = r;
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: [прицел зума] нашёл шлем для прицеливания: GameObject=\"{r.gameObject.name}\"");
+                    return true;
+                }
+
+                fallback ??= r; // шлем без явного "LOD0" в имени — на крайний случай
+            }
+
+            if (fallback != null)
+            {
+                _helmetRendererForAim = fallback;
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [прицел зума] нашёл шлем для прицеливания (без LOD0 в имени): GameObject=\"{fallback.gameObject.name}\"");
+                return true;
+            }
+
+            return false;
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: FindHelmetRendererForAim упал: {e}");
+            return false;
+        }
+    }
+
     private static void ApplyTestHelmetTexture(Transform root)
     {
         try
@@ -1121,26 +1182,23 @@ public static class ServicesTabPatch
                 var r = renderers[i];
                 if (r == null) continue;
                 // Только сама "скорлупа" шлема — не рельсы/липучку (rail_shroud/velcro), у них свои
-                // материалы и это отдельная проба, не весь комплект сразу.
+                // материалы и это отдельная проба, не весь комплект сразу. ВАЖНО: это нарочно узкий
+                // фильтр ТОЛЬКО для тестовой текстуры (airframe) — на прицел зума (_helmetRendererForAim)
+                // он больше НЕ влияет, см. FindHelmetRendererForAim ниже (у Стасяна сейчас другой шлем,
+                // этот жёсткий фильтр никогда не совпадал бы — лог подтвердил "ни один не найден" всю
+                // сессию, из-за чего зум молча прицеливался исходным поворотом камеры, т.е. в пояс).
                 if (!r.gameObject.name.StartsWith("item_equipment_helmet_crye_airframe_LOD")) continue;
 
                 var mat = r.material; // своя копия материала, не трогаем других
                 mat.mainTexture = tex;
                 applied++;
 
-                // Запоминаем рендерер шлема как ориентир для зума — его bounds.center даёт надёжную
-                // мировую точку "где голова", не зависящую от роста/позы персонажа.
-                if (r.gameObject.name.EndsWith("LOD0"))
-                {
-                    _helmetRendererForAim = r;
-                }
-
                 Plugin.Logger.LogInfo($"TailorTrader PROBE: текстура применена на шлем, GameObject=\"{r.gameObject.name}\"");
             }
 
             if (applied == 0)
             {
-                Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — ни один рендерер шлема не найден.");
+                Plugin.Logger.LogWarning("TailorTrader PROBE: ApplyTestHelmetTexture — ни один рендерер airframe-шлема не найден (ожидаемо, если сейчас надет другой шлем — это НЕ влияет на прицел зума).");
             }
         }
         catch (System.Exception e)
