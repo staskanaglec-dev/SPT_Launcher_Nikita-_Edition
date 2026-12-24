@@ -1239,6 +1239,21 @@ public static class ServicesTabPatch
 
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE:   [видимая модель] renderer[{i}] GameObject=\"{r.gameObject.name}\" type={r.GetType().Name} materials=[{matNames}]");
+
+                // Шаг 2 ("спрятать оружие по ПКМ"): ищем, под каким общим родителем лежит само
+                // оружие (receiver-меш, имя начинается на "weapon_"), чтобы прятать его ОДНИМ
+                // SetActive, а не десятки отдельных деталей (прицел/глушитель/магазин/приклад и т.д.)
+                if (r.gameObject.name.StartsWith("weapon_"))
+                {
+                    var path = new System.Text.StringBuilder(r.gameObject.name);
+                    var p = r.transform.parent;
+                    while (p != null && p != root)
+                    {
+                        path.Insert(0, p.name + "/");
+                        p = p.parent;
+                    }
+                    Plugin.Logger.LogInfo($"TailorTrader PROBE:   [оружие] путь до receiver-меша: {path} (относительно корня модели)");
+                }
             }
         }
         catch (System.Exception e)
