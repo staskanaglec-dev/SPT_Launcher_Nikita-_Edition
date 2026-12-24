@@ -802,6 +802,12 @@ public static class ServicesTabPatch
                 if (playerModelViewForHelmet != null && FindHelmetRendererForAim(playerModelViewForHelmet.transform))
                 {
                     _helmetSearchDone = true;
+
+                    // ДИАГНОСТИКА для шага 2 (спрятать оружие по ПКМ): модель к этому моменту точно
+                    // уже загружена (раз шлем нашёлся) — дампим ВСЕ рендереры, чтобы увидеть, как
+                    // называется рендерер оружия в руках (раньше дамп всегда ловил момент с 0
+                    // рендererов из-за той же гонки состояний, что чинили выше).
+                    DumpVisibleModelRenderers(playerModelViewForHelmet.transform);
                 }
             }
 
