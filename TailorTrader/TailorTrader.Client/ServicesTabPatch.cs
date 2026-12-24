@@ -223,10 +223,16 @@ public static class ServicesTabPatch
     // Вращение модели ломается после скрытия оружия через playerModelView.Show() в обход
     // полного TacticalClothingView.Show(). Предыдущие попытки чинить — см. историю git
     // (переинициализация _rotator, повторный вызов полного Show(), ручной SetRotation()
-    // без принудительного применения transform) — см. комментарий в Update_Postfix у места
-    // использования для актуального подхода (2-я попытка: сами считаем дельту мыши И сами
-    // принудительно применяем CurrentYaw к transform каждый кадр постфиксом).
+    // без/с принудительным применением transform — обе провалились, см. комментарий в
+    // Update_Postfix). Текущий подход (3-я попытка) — вместо вращения модели крутим камеру
+    // по орбите вокруг неё (подсмотрено в стороннем моде ImprovedCustomizationUI).
     private static Vector3? _lastMousePosForManualRotation;
+
+    // Градусов поворота камеры по орбите на 1 пиксель движения мыши. Взято как отправная
+    // точка из реализации стороннего мода ImprovedCustomizationUI (PreviewCamera.OnFreeLookDrag:
+    // _yaw += delta.x * 0.3f) — там тот же сценарий (вращение превью персонажа мышью), так что
+    // их подобранная чувствительность — разумная стартовая точка. Можно подправить после теста.
+    private const float CameraOrbitDegreesPerPixel = 0.3f;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -1361,61 +1367,61 @@ public static class ServicesTabPatch
             // крутится ТОЛЬКО пока вообще не трогали ПКМ, а после любого переключения
             // (даже обратно в позу "с оружием") ломается навсегда до переоткрытия экрана.
             //
-            // НОВАЯ ЗАЦЕПКА (из предыдущего теста с ручным SetRotation()): CurrentYaw
-            // МЕНЯЛСЯ правильно (плавно, в обе стороны, видно по логам), но силуэт модели
-            // визуально не поворачивался — только блики/освещение "бежали". Значит
-            // SetRotation() сам по себе НЕ является тем, что применяет поворот к видимому
-            // трансформу — что-то ДРУГОЕ (видимо, внутри ванильного Update()/LateUpdate(),
-            // который мы и так патчим) читает CurrentYaw и применяет его к transform.rotation
-            // каждый кадр, и ИМЕННО эта часть сломана после пересборки (а не сам SetRotation()
-            // и не доставка mouse-события, которые мы уже проверили — они работают).
+            // ПОПЫТКА №2 (SetRotation() + принудительная запись в transform.localEulerAngles
+            // каждый кадр) была признана НЕРАБОЧЕЙ: CurrentYaw менялся правильно, но силуэт
+            // модели визуально не поворачивался — только "бегали" блики/освещение (подтверждено
+            // двумя видео от Стасяна и покадровым pixel-diff анализом). Вывод: что-то вообще не
+            // связанное с transform.localEulerAngles рендерит ориентацию модели в этом экране
+            // (возможно, отдельный скелетный/рутовый трансформ, которого мы не видим), и чинить
+            // ИМЕННО вращение модели через _rotator/XCoordRotation дальше бессмысленно без
+            // нативного дизассемблера (вне досягаемости в этом окружении).
             //
-            // НОВЫЙ ПЛАН: раз наш Update_Postfix — ПОСТфикс (выполняется ПОСЛЕ ванильного
-            // Update() в этом же кадре), что бы вручную ни решило "сбросить"/не применить
-            // поворот внутри ванильного кода в этом кадре — оно уже отработало ДО нас. Берём
-            // дело в свои руки целиком: сами считаем дельту мыши по сырой позиции курсора
-            // (не полагаясь на DragTrigger/OnDrag — та цепочка хоть и доставляет события,
-            // но дальше теряется), сами двигаем CurrentYaw через SetRotation(), и — вот
-            // ключевое отличие от прошлой попытки — САМИ принудительно применяем
-            // CurrentYaw к _rotator._rotator.localEulerAngles.y КАЖДЫЙ кадр (не только во
-            // время драга), ПОСЛЕ всего остального кода ванильного Update(). Если что-то
-            // и правда сбрасывает поворот где-то в теле Update()/LateUpdate(), наша запись
-            // в постфиксе должна "победить" на этот отрендеренный кадр.
+            // ПОПЫТКА №3 (ТЕКУЩАЯ) — другая архитектура, подсмотренная в стороннем моде
+            // "ImprovedCustomizationUI" (расковырян через dnfile/dncil + monodis, см. историю
+            // чата): он вообще не трогает вращение персонажа. Вместо этого он крутит САМУ
+            // КАМЕРУ по орбите вокруг персонажа (PreviewCamera.OnFreeLookDrag копит _yaw из
+            // delta.x мыши, UpdateFreeLook каждый кадр кладёт камеру в
+            // pivot + Quaternion.Euler(pitch, yaw, 0) * (0,0,-distance) и разворачивает её на
+            // pivot). Для зрителя "камера крутится вокруг персонажа" и "персонаж крутится перед
+            // камерой" выглядят ОДИНАКОВО — а камера (_previewCamera) у нас уже полностью своя,
+            // мы ею и так управляем для зума "прицел на шлем", и она НИКАК не зависит от
+            // сломанного _rotator/XCoordRotation. Поэтому вместо попытки оживить вращение модели
+            // просто вращаем _previewCamera вокруг модели (Transform.RotateAround) — это чинит
+            // проблему архитектурно (вращение никогда больше не "ломается" после ПКМ, потому что
+            // оно вообще не завязано на playerModelView.Show()/_rotator).
             try
             {
-                var rotator = __instance._rotator;
-                if (rotator != null)
+                if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && __instance._isOverPlayerModel)
                 {
-                    if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && __instance._isOverPlayerModel)
+                    Vector3 mousePos = Input.mousePosition;
+                    if (_lastMousePosForManualRotation.HasValue)
                     {
-                        Vector3 mousePos = Input.mousePosition;
-                        if (_lastMousePosForManualRotation.HasValue)
+                        float deltaX = mousePos.x - _lastMousePosForManualRotation.Value.x;
+                        var playerModelViewForOrbit = __instance._playerModelView;
+                        if (!Mathf.Approximately(deltaX, 0f) && _previewCamera != null && playerModelViewForOrbit != null)
                         {
-                            float deltaX = mousePos.x - _lastMousePosForManualRotation.Value.x;
-                            if (!Mathf.Approximately(deltaX, 0f))
-                            {
-                                float newYaw = rotator.ClampYaw(rotator.CurrentYaw + deltaX * rotator._rotationSpeed);
-                                rotator.SetRotation(newYaw);
-                            }
+                            // Пивот — примерно грудь/центр модели, а не её корень (обычно в районе
+                            // стоп), иначе будет похоже на "камера крутится вокруг ног".
+                            Vector3 pivot = playerModelViewForOrbit.transform.position + Vector3.up * 0.9f;
+                            Vector3 axis = _previewCamera.transform.parent != null
+                                ? _previewCamera.transform.parent.up
+                                : Vector3.up;
+                            // Знак минус — чтобы направление вращения совпадало с тем, что было
+                            // у ванильного вращения модели (тащим вправо -> видим правый бок).
+                            float degrees = -deltaX * CameraOrbitDegreesPerPixel;
+                            _previewCamera.transform.RotateAround(pivot, axis, degrees);
                         }
-                        _lastMousePosForManualRotation = mousePos;
                     }
-                    else
-                    {
-                        _lastMousePosForManualRotation = null;
-                    }
-
-                    var targetTransform = rotator._rotator;
-                    if (targetTransform != null)
-                    {
-                        Vector3 euler = targetTransform.localEulerAngles;
-                        targetTransform.localEulerAngles = new Vector3(euler.x, rotator.CurrentYaw, euler.z);
-                    }
+                    _lastMousePosForManualRotation = mousePos;
+                }
+                else
+                {
+                    _lastMousePosForManualRotation = null;
                 }
             }
             catch (System.Exception e)
             {
-                Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] ручной привод вращения (2-я попытка, с принудительным применением transform) упал: {e}");
+                Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] орбита камеры вокруг модели (3-я попытка) упал: {e}");
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
