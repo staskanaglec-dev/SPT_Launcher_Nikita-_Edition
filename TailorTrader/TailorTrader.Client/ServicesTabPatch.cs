@@ -168,10 +168,6 @@ public static class ServicesTabPatch
             _savedPrimaryWeaponItem = null;
             _savedSecondaryWeaponItem = null;
             _weaponSlotsEmptied = false;
-            // Свежее открытие экрана = свежий (настоящий) TacticalClothingView.Show() — то есть
-            // вращение ещё НЕ успело сломаться (оно ломается только после первой нашей ручной
-            // пересборки через playerModelView.Show()). Сбрасываем ручной привод.
-            _rotationNeedsManualDrive = false;
         }
         catch (System.Exception e)
         {
@@ -220,25 +216,13 @@ public static class ServicesTabPatch
     // Шаг 2 (независимо от отката экипировки выше): переключается по ПКМ, пока не находим и не
     // прячем реальный рендерер оружия — см. комментарий у места использования.
     internal static bool _weaponHiddenForMasha;
-    private static float _lastRotationDiagLogTime;
 
-    // НАЙДЕНО диагностикой (цепочка DragTrigger.OnDrag -> TacticalClothingView.OnDrag ->
-    // XCoordRotation.SetRotation): оба обработчика drag-события СРАБАТЫВАЮТ нормально, с
-    // реальными ненулевыми дельтами мыши и isOverPlayerModel=true, но SetRotation() —
-    // единственный метод, который реально меняет CurrentYaw (Rotate(angle) в IL2CPP
-    // инлайнится и никогда не вызывается напрямую, сам движок предупредил об этом при
-    // патче) — ВООБЩЕ не вызывается из TacticalClothingView.OnDrag ни разу, как только мы
-    // хоть раз пересобрали модель через playerModelView.Show() в обход полного Show().
-    // Похоже, где-то в теле OnDrag() есть ещё одно условие (кроме isOverPlayerModel),
-    // которое держит экран в "как будто ещё грузится" состоянии НАВСЕГДА после такой
-    // пересборки — IL2CPP-тело метода не декомпилируется через метаданные, так что найти
-    // его напрямую не вышло. Обходим прагматично: раз мы и так знаем точную дельту мыши
-    // в каждом OnDrag(), крутим модель САМИ (SetRotation напрямую), когда это условие
-    // подтверждено сломанным — т.е. один раз сломавшись после первой пересборки, остаётся
-    // сломанным и после возврата оружия на место (подтверждено логами Стасяна), поэтому
-    // включаем ручной привод НАВСЕГДА до следующего открытия экрана, а не только пока
-    // оружие спрятано.
-    internal static bool _rotationNeedsManualDrive;
+    // РАССЛЕДОВАНИЕ вращения модели (ломается после скрытия оружия через
+    // playerModelView.Show() в обход полного TacticalClothingView.Show()) ЗАВЕРШЕНО —
+    // Стасян решил оставить как есть. Подробности и все перепробованные варианты (ручная
+    // переинициализация _rotator, повторный вызов полного Show(), ручной привод через
+    // прямой SetRotation()) — см. историю git (коммиты вокруг RotationChainProbePatch.cs,
+    // который был удалён как выполнивший свою роль диагностический код).
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -592,12 +576,10 @@ public static class ServicesTabPatch
                 Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] переинициализация _rotator упала: {e}");
             }
 
-            // Диагностика подтвердила: после ЭТОЙ пересборки родное вращение (событие
-            // DragTrigger.OnDrag -> TacticalClothingView.OnDrag -> XCoordRotation.SetRotation)
-            // перестаёт доходить до SetRotation() — включаем собственный ручной привод
-            // вращения (см. RotationChainProbePatch.TacticalClothingView_OnDrag_Postfix),
-            // который теперь будет сам крутить модель по дельте мыши из того же OnDrag().
-            _rotationNeedsManualDrive = true;
+            // Диагностика подтвердила: после ЭТОЙ пересборки родное вращение мышкой ломается
+            // (см. комментарий у объявления полей выше) и починить его без декомпиляции
+            // IL2CPP-тел методов не вышло. Стасян решил оставить как есть — поза без оружия
+            // важнее, чем вращение, пока оно спрятано.
 
             // Полная пересборка через Show() создаёт НОВЫЕ рендереры — все закэшированные ссылки с
             // прошлой сборки (шлем для прицела, текстура шлема, Weapon_root) теперь смотрят на
@@ -1371,29 +1353,18 @@ public static class ServicesTabPatch
                 RebuildModelAfterWeaponToggle(__instance, _weaponHiddenForMasha);
             }
 
-            // ВРЕМЕННАЯ ДИАГНОСТИКА (вращение "ломается" только в состоянии "без оружия" по словам
-            // Стасяна, а _isOverPlayerModel у игры считается через UI hover area, не через 3D-коллайдер
-            // — значит, по идее, не должно зависеть от того, есть оружие или нет). Логируем раз в
-            // ~0.5 сек, пока зажата любая кнопка мыши: _isOverPlayerModel, CurrentYaw, какой transform
-            // у _rotator сейчас, и сам ли __instance._rotator не null — чтобы увидеть, доходит ли
-            // ввод вообще и меняется ли угол в этом состоянии.
-            if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && Time.time - _lastRotationDiagLogTime > 0.5f)
-            {
-                _lastRotationDiagLogTime = Time.time;
-                var rot = __instance._rotator;
-                var dragTrigger = __instance._dragTrigger;
-                // НАЙДЕНО (metadump): вращение на самом деле тянет не опрос мыши в Update(), а
-                // отдельный UI-компонент EFT.UI.DragTrigger (__instance._dragTrigger, реализует
-                // IDragHandler через EventSystem) — у него есть событие onDrag (с бэкинг-полем
-                // onDragField), на которое, судя по всему, ОДИН РАЗ подписывается сам
-                // TacticalClothingView.Show(). У DragTrigger есть свой OnDisable() — то есть он явно
-                // что-то чистит при отключении объекта. Если _dragTrigger (или его GameObject)
-                // пересоздаётся/отключается при пересборке модели — подписка потеряется НАВСЕГДА,
-                // а наш обходной путь никогда её не восстановит. Проверяем: жив ли сам объект,
-                // совпадает ли его instance id между состояниями, и есть ли подписчики у onDrag.
-                Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE: [вращение-диагностика] hiddenForMasha={_weaponHiddenForMasha} isOverPlayerModel={__instance._isOverPlayerModel} ЛКМ={Input.GetMouseButton(0)} ПКМ={Input.GetMouseButton(1)} rotator!=null={rot != null} CurrentYaw={(rot != null ? rot.CurrentYaw.ToString() : "n/a")} rotatorTarget={(rot != null && rot._rotator != null ? rot._rotator.GetInstanceID().ToString() : "null")} playerModelViewTransform={(__instance._playerModelView != null ? __instance._playerModelView.transform.GetInstanceID().ToString() : "null")} dragTrigger!=null={dragTrigger != null} dragTriggerId={(dragTrigger != null ? dragTrigger.GetInstanceID().ToString() : "null")} dragTriggerGO.activeInHierarchy={(dragTrigger != null ? dragTrigger.gameObject.activeInHierarchy.ToString() : "n/a")} onDragField!=null={(dragTrigger != null ? (dragTrigger.onDragField != null).ToString() : "n/a")}");
-            }
+            // РАССЛЕДОВАНИЕ "вращение модели ломается после скрытия оружия" ЗАВЕРШЕНО (Стасян
+            // решил: "Оставить как есть"). Итог: поза без оружия чинится надёжно
+            // (SetWeaponRemovedFromInventory + playerModelView.Show() ниже), но из-за этого же
+            // обходного пути (минуя полный ванильный TacticalClothingView.Show()) встроенное
+            // вращение мышкой (DragTrigger.OnDrag -> TacticalClothingView.OnDrag ->
+            // XCoordRotation.SetRotation) перестаёт visibly поворачивать модель НАВСЕГДА до
+            // следующего открытия экрана — подтверждено подробной диагностикой (теперь убрана
+            // отсюда, см. историю git), включая то, что ручной вызов SetRotation() со стороны
+            // нашего кода меняет CurrentYaw, но не влияет на видимую ориентацию силуэта (только
+            // на блики/освещение) — то есть реальная причина лежит внутри IL2CPP-скомпилированных
+            // тел методов (не декомпилируются через доступные здесь инструменты метаданных).
+            // Дальше не копаем — это сознательный компромисс, а не забытый баг.
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
             {

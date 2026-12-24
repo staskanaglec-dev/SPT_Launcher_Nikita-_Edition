@@ -159,37 +159,10 @@ public class Plugin : BasePlugin
             AccessTools.Method(typeof(EFT.Visual.CustomSkin<EFT.Visual.BackpackSkinData>), "ApplySkin"),
             new HarmonyMethod(typeof(SkinHookProbePatch), nameof(SkinHookProbePatch.BackpackSkin_ApplySkin_Postfix)));
 
-        // ВРЕМЕННАЯ ДИАГНОСТИКА: расследуем, где именно рвётся цепочка вращения модели
-        // после скрытия оружия (см. комментарии в RotationChainProbePatch.cs). Предыдущий
-        // раунд диагностики показал, что сам _dragTrigger жив и подписка на onDrag на
-        // месте — значит проблема либо в доставке события от EventSystem, либо внутри
-        // самого XCoordRotation.Rotate(). Патчим всю цепочку: DragTrigger.OnDrag ->
-        // TacticalClothingView.OnDrag -> XCoordRotation.Rotate.
-        SafePatch(
-            "DragTrigger.OnDrag",
-            AccessTools.Method(typeof(EFT.UI.DragTrigger), nameof(EFT.UI.DragTrigger.OnDrag)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.DragTrigger_OnDrag_Postfix)));
-
-        SafePatch(
-            "TacticalClothingView.OnDrag",
-            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.OnDrag)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.TacticalClothingView_OnDrag_Postfix)));
-
-        SafePatch(
-            "XCoordRotation.Rotate",
-            AccessTools.Method(typeof(EFT.Utilities.XCoordRotation), nameof(EFT.Utilities.XCoordRotation.Rotate)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_Rotate_Postfix)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_Rotate_Prefix)));
-
-        // IL2CPP сам сказал в предупреждении при патче Rotate(float) выше: этот метод
-        // инлайнится, реально зовётся SetRotation(Single) — и диагностика подтвердила:
-        // ни одного "Rotate() ВЫЗВАН" за весь тест, хотя OnDrag срабатывал десятки раз.
-        // Патчим SetRotation напрямую.
-        SafePatch(
-            "XCoordRotation.SetRotation",
-            AccessTools.Method(typeof(EFT.Utilities.XCoordRotation), nameof(EFT.Utilities.XCoordRotation.SetRotation)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_SetRotation_Postfix)),
-            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_SetRotation_Prefix)));
+        // Расследование "вращение модели ломается после скрытия оружия" завершено (Стасян
+        // решил оставить как есть) — временные диагностические патчи на DragTrigger.OnDrag /
+        // TacticalClothingView.OnDrag / XCoordRotation.Rotate|SetRotation и файл
+        // RotationChainProbePatch.cs удалены как выполнившие свою роль. Подробности — в истории git.
 
         Logger.LogInfo("TailorTrader.Client: Load() done.");
     }
