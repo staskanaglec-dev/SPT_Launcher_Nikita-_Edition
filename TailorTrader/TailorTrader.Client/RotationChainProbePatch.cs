@@ -39,6 +39,29 @@ public static class RotationChainProbePatch
         var rot = __instance._rotator;
         Plugin.Logger.LogInfo(
             $"TailorTrader PROBE: [цепочка-вращения] TacticalClothingView.OnDrag сработал. delta={pointerData?.delta} isOverPlayerModel={__instance._isOverPlayerModel} rotator!=null={rot != null} CurrentYaw-ДО-неизвестно(это постфикс)={(rot != null ? rot.CurrentYaw.ToString() : "n/a")}");
+
+        // РУЧНОЙ ПРИВОД (обход бага): родной путь DragTrigger.OnDrag -> этот OnDrag ->
+        // XCoordRotation.SetRotation() доходит до этой точки нормально (видно по логам
+        // выше), но дальше, внутри ЭТОГО метода, что-то (неизвестное условие, IL-тело
+        // недоступно для анализа через метаданные) не даёт дойти до реального
+        // SetRotation() — ни разу не было зафиксировано патчем на самом SetRotation().
+        // Раз у нас и так есть точная дельта мыши в pointerData, крутим модель сами,
+        // но ТОЛЬКО когда уже подтверждено, что родной путь сломан в эту сессию экрана
+        // (см. ServicesTabPatch._rotationNeedsManualDrive — выставляется один раз сразу
+        // после первой нашей пересборки модели и держится до следующего открытия экрана).
+        if (ServicesTabPatch._rotationNeedsManualDrive && rot != null && pointerData != null)
+        {
+            try
+            {
+                float speed = rot._rotationSpeed;
+                float newYaw = rot.ClampYaw(rot.CurrentYaw + pointerData.delta.x * speed);
+                rot.SetRotation(newYaw);
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"TailorTrader PROBE: [цепочка-вращения] ручной привод вращения упал: {e}");
+            }
+        }
     }
 
     public static void XCoordRotation_Rotate_Prefix(XCoordRotation __instance, float angle)

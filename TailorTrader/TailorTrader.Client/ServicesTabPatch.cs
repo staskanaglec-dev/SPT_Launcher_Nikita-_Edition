@@ -168,6 +168,10 @@ public static class ServicesTabPatch
             _savedPrimaryWeaponItem = null;
             _savedSecondaryWeaponItem = null;
             _weaponSlotsEmptied = false;
+            // Свежее открытие экрана = свежий (настоящий) TacticalClothingView.Show() — то есть
+            // вращение ещё НЕ успело сломаться (оно ломается только после первой нашей ручной
+            // пересборки через playerModelView.Show()). Сбрасываем ручной привод.
+            _rotationNeedsManualDrive = false;
         }
         catch (System.Exception e)
         {
@@ -215,8 +219,26 @@ public static class ServicesTabPatch
 
     // Шаг 2 (независимо от отката экипировки выше): переключается по ПКМ, пока не находим и не
     // прячем реальный рендерер оружия — см. комментарий у места использования.
-    private static bool _weaponHiddenForMasha;
+    internal static bool _weaponHiddenForMasha;
     private static float _lastRotationDiagLogTime;
+
+    // НАЙДЕНО диагностикой (цепочка DragTrigger.OnDrag -> TacticalClothingView.OnDrag ->
+    // XCoordRotation.SetRotation): оба обработчика drag-события СРАБАТЫВАЮТ нормально, с
+    // реальными ненулевыми дельтами мыши и isOverPlayerModel=true, но SetRotation() —
+    // единственный метод, который реально меняет CurrentYaw (Rotate(angle) в IL2CPP
+    // инлайнится и никогда не вызывается напрямую, сам движок предупредил об этом при
+    // патче) — ВООБЩЕ не вызывается из TacticalClothingView.OnDrag ни разу, как только мы
+    // хоть раз пересобрали модель через playerModelView.Show() в обход полного Show().
+    // Похоже, где-то в теле OnDrag() есть ещё одно условие (кроме isOverPlayerModel),
+    // которое держит экран в "как будто ещё грузится" состоянии НАВСЕГДА после такой
+    // пересборки — IL2CPP-тело метода не декомпилируется через метаданные, так что найти
+    // его напрямую не вышло. Обходим прагматично: раз мы и так знаем точную дельту мыши
+    // в каждом OnDrag(), крутим модель САМИ (SetRotation напрямую), когда это условие
+    // подтверждено сломанным — т.е. один раз сломавшись после первой пересборки, остаётся
+    // сломанным и после возврата оружия на место (подтверждено логами Стасяна), поэтому
+    // включаем ручной привод НАВСЕГДА до следующего открытия экрана, а не только пока
+    // оружие спрятано.
+    internal static bool _rotationNeedsManualDrive;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -569,6 +591,13 @@ public static class ServicesTabPatch
             {
                 Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] переинициализация _rotator упала: {e}");
             }
+
+            // Диагностика подтвердила: после ЭТОЙ пересборки родное вращение (событие
+            // DragTrigger.OnDrag -> TacticalClothingView.OnDrag -> XCoordRotation.SetRotation)
+            // перестаёт доходить до SetRotation() — включаем собственный ручной привод
+            // вращения (см. RotationChainProbePatch.TacticalClothingView_OnDrag_Postfix),
+            // который теперь будет сам крутить модель по дельте мыши из того же OnDrag().
+            _rotationNeedsManualDrive = true;
 
             // Полная пересборка через Show() создаёт НОВЫЕ рендереры — все закэшированные ссылки с
             // прошлой сборки (шлем для прицела, текстура шлема, Weapon_root) теперь смотрят на
