@@ -324,6 +324,63 @@ public static class ServicesTabPatch
         }
     }
 
+    // ПРАВИЛЬНОЕ решение (вместо прятать рендерер руками): Стасян сам снял оружие в инвентаре и
+    // показал скриншотом — поза САМА становится расслабленной, когда в данных инвентаря реально
+    // нет оружия в руках. Через /tmp/metadump нашли родной, уже существующий в игре механизм именно
+    // для "скрыть слот экипировки, не трогая сам предмет": EFT.InventoryLogic.InventoryController
+    // имеет СТАТИЧЕСКИЕ поля _hiddenFromSelf/_hiddenFromOthers (массив EquipmentSlot) и методы
+    // IsAllowedToSeeSlot/IsAllowedToSeeEquipmentSlot, которые их читают — судя по названию, это и
+    // есть штатный способ сказать "не показывай этот слот", используемый самой игрой (например,
+    // для скрытия чего-то от первого лица). Добавляем/убираем EquipmentSlot.FirstPrimaryWeapon
+    // (и SecondPrimaryWeapon — если вторичное оружие тоже есть) в этот список ПЕРЕД пересборкой
+    // модели — реальный предмет в инвентаре не трогаем вообще, только видимость для построителя.
+    // ВАЖНО: поле статическое (общее на все инстансы) — обязательно восстанавливаем при закрытии
+    // экрана (см. Close_Postfix), чтобы не оставить оружие скрытым где-то ещё в игре.
+    private static void SetWeaponHiddenFromSelf(bool hidden)
+    {
+        try
+        {
+            var current = InventoryController._hiddenFromSelf;
+            var list = new System.Collections.Generic.List<EquipmentSlot>();
+            if (current != null)
+            {
+                for (int i = 0; i < current.Length; i++)
+                {
+                    list.Add(current[i]);
+                }
+            }
+
+            bool changed = false;
+            foreach (var slot in new[] { EquipmentSlot.FirstPrimaryWeapon, EquipmentSlot.SecondPrimaryWeapon })
+            {
+                bool contains = list.Contains(slot);
+                if (hidden && !contains)
+                {
+                    list.Add(slot);
+                    changed = true;
+                }
+                else if (!hidden && contains)
+                {
+                    list.Remove(slot);
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return;
+            }
+
+            InventoryController._hiddenFromSelf = new Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray<EquipmentSlot>(list.ToArray());
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: [оружие] InventoryController._hiddenFromSelf обновлён: hidden={hidden}, теперь внутри {list.Count} слотов.");
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: SetWeaponHiddenFromSelf({hidden}) упал: {e}");
+        }
+    }
+
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
     // Это НЕ связано с зумом/расширением Маши (подтверждено логом — к моменту переключения они
@@ -1057,15 +1114,37 @@ public static class ServicesTabPatch
             }
 
             // ПКМ больше не "раздевает" (откатываем выше) — вместо этого на каждое нажатие (не
-            // удержание) переключаем видимость ТОЛЬКО оружия в руках, пряча/показывая весь
-            // "Weapon_root" одним SetActive (см. FindWeaponRootForHiding/ApplyWeaponHiddenState).
+            // удержание) переключаем видимость ТОЛЬКО оружия в руках. СНАЧАЛА пробовали просто
+            // прятать рендерер (ApplyWeaponHiddenState/Weapon_root) — ствол пропадал, но руки
+            // оставались в позе хвата (Стасян подтвердил скриншотом). Стасян сам проверил: если
+            // по-настоящему снять оружие в инвентаре — поза сама становится расслабленной. Значит
+            // дело не в рендерере, а в данных инвентаря — используем родной игровой механизм
+            // "скрыть слот" (SetWeaponHiddenFromSelf, см. комментарий там) и ПЕРЕСОБИРАЕМ модель
+            // заново через ShowPreview(), чтобы построитель увидел персонажа по-настоящему безоружным.
             if (Input.GetMouseButtonDown(1) && __instance._isOverPlayerModel)
             {
                 _weaponHiddenForMasha = !_weaponHiddenForMasha;
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
-                ApplyWeaponHiddenState();
-                TryApplyWeaponPose(__instance, _weaponHiddenForMasha);
+
+                SetWeaponHiddenFromSelf(_weaponHiddenForMasha);
+                try
+                {
+                    __instance.ShowPreview();
+                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] ShowPreview() вызван после смены _hiddenFromSelf — модель должна пересобраться без/с оружием.");
+
+                    // Модель пересобрана — старые кэши (шлем для прицела, текстура шлема, Weapon_root)
+                    // теперь смотрят на уничтоженные объекты, ищем заново (как и в откате экипировки
+                    // по ПКМ выше).
+                    _helmetSearchDone = false;
+                    _helmetTextureApplied = false;
+                    _weaponRootSearchDone = false;
+                    _weaponRootCandidateCount = 0;
+                }
+                catch (System.Exception e)
+                {
+                    Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] ShowPreview() после смены _hiddenFromSelf упал: {e}");
+                }
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
@@ -1185,12 +1264,14 @@ public static class ServicesTabPatch
 
             RestoreHiddenForMashaIfNeeded();
 
-            // Если экран закрыли с ещё спрятанным оружием — возвращаем видимость, чтобы не унести
-            // "спрятано" на следующее открытие (хотя оно и так сбрасывается в Show_Postfix, лишним
-            // не будет — модель-то, строго говоря, та же до пересоздания).
+            // КРИТИЧНО: _hiddenFromSelf — СТАТИЧЕСКОЕ поле (общее на всю игру, не только на этот
+            // экран Маши) — если закрыть экран с ещё "спрятанным" оружием и не откатить, оружие
+            // рискует остаться невидимым/в неверной позе ГДЕ УГОДНО ЕЩЁ в игре. Восстанавливаем
+            // обязательно при каждом закрытии экрана, независимо ни от чего.
             if (_weaponHiddenForMasha)
             {
                 _weaponHiddenForMasha = false;
+                SetWeaponHiddenFromSelf(false);
                 ApplyWeaponHiddenState();
             }
         }
