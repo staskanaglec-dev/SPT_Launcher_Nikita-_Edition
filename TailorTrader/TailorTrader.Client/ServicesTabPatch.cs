@@ -148,6 +148,7 @@ public static class ServicesTabPatch
             // экрана, и оружие должно начинаться ВИДИМЫМ при каждом новом открытии.
             _weaponRootSearchDone = false;
             _weaponRootForHiding = null;
+            _weaponRootCandidateCount = 0;
             _weaponHiddenForMasha = false;
         }
         catch (System.Exception e)
@@ -205,6 +206,7 @@ public static class ServicesTabPatch
     // именно его одним SetActive, а не десятки отдельных рендереров по отдельности.
     private static Transform _weaponRootForHiding;
     private static bool _weaponRootSearchDone;
+    private static int _weaponRootCandidateCount;
 
     private static bool FindWeaponRootForHiding(Transform root)
     {
@@ -216,10 +218,37 @@ public static class ServicesTabPatch
                 var t = all[i];
                 if (t != null && t.name == "Weapon_root")
                 {
-                    _weaponRootForHiding = t;
-                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] нашёл \"Weapon_root\" — прятать/показывать буду его целиком.");
-                    return true;
+                    // ДИАГНОСТИКА: Стасян сказал, что скрытие не сработало визуально, хотя SetActive
+                    // вызывается без ошибок — подозреваю, что "Weapon_root" не единственный в иерархии
+                    // (например, у вторички/холодного оружия тоже может быть узел с таким же именем),
+                    // и мы хватаем не тот. Считаем ВСЕ совпадения и логируем полный путь + сколько
+                    // Renderer-ов внутри каждого — чтобы понять, который из них реально видимый.
+                    var path = new System.Text.StringBuilder(t.name);
+                    var p = t.parent;
+                    while (p != null && p != root)
+                    {
+                        path.Insert(0, p.name + "/");
+                        p = p.parent;
+                    }
+                    int rendererCount = t.GetComponentsInChildren<Renderer>(true).Length;
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: [оружие] кандидат \"Weapon_root\" #{_weaponRootCandidateCount}: путь=\"{path}\" рендереров внутри={rendererCount} activeSelf={t.gameObject.activeSelf}");
+                    _weaponRootCandidateCount++;
+
+                    // Берём ПЕРВЫЙ попавшийся с хотя бы одним рендерером внутри (холостой/пустой узел
+                    // пропускаем) — пока не найдём лучший критерий, это разумное приближение к "тому
+                    // оружию, которое реально видно в руках".
+                    if (rendererCount > 0 && _weaponRootForHiding == null)
+                    {
+                        _weaponRootForHiding = t;
+                    }
                 }
+            }
+
+            if (_weaponRootForHiding != null)
+            {
+                Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] буду прятать/показывать выбранный кандидат целиком.");
+                return true;
             }
             return false;
         }
@@ -969,6 +998,7 @@ public static class ServicesTabPatch
                         // И закэшированный "Weapon_root" (для скрытия оружия) — тоже с ПРОШЛОЙ сборки,
                         // ищем заново на свежей модели ниже по методу.
                         _weaponRootSearchDone = false;
+                        _weaponRootCandidateCount = 0;
                     }
                     catch (System.Exception e)
                     {
@@ -1128,6 +1158,7 @@ public static class ServicesTabPatch
             _hiddenForMasha = null;
             _weaponRootForHiding = null;
             _weaponRootSearchDone = false;
+            _weaponRootCandidateCount = 0;
         }
     }
 
