@@ -530,11 +530,44 @@ public static class ServicesTabPatch
                 return;
             }
 
+            // Запоминаем текущий угол поворота модели ДО пересборки — Стасян сам вращал модель
+            // мышкой, и это надо сохранить (иначе после пересборки она станет лицом в исходное
+            // положение, что тоже было бы странно, хоть и не так заметно, как остановка вращения).
+            var rotator = instance._rotator;
+            float savedYaw = rotator != null ? rotator.CurrentYaw : 0f;
+
             SetWeaponRemovedFromInventory(hidden);
 
             await playerModelView.Show(_profileForWeapon, _inventoryControllerForWeapon, null, 0f, null, true);
             Plugin.Logger.LogInfo(
                 $"TailorTrader PROBE: [оружие] повторный playerModelView.Show() завершился (hidden={hidden}) — модель должна быть по-настоящему пересобрана с учётом изменённого слота.");
+
+            // НАЙДЕННЫЙ БАГ (Стасян заметил: "модель перестала крутиться" после ПКМ): вращение
+            // мышкой обеспечивает EFT.Utilities.XCoordRotation (__instance._rotator) — он кэширует
+            // Transform модели ОДИН РАЗ через Init(Transform), и эта привязка вызывается только
+            // ВНУТРИ ванильного TacticalClothingView.Show(), которое мы тут в обход вызываем не
+            // через него, а напрямую через playerModelView.Show(). Из-за этого _rotator остаётся
+            // привязан к УЖЕ уничтоженному transform-у предыдущей сборки модели. Чиним вручную —
+            // переинициализируем _rotator на свежий playerModelView.transform и возвращаем
+            // сохранённый угол поворота.
+            try
+            {
+                if (rotator != null)
+                {
+                    rotator.Init(playerModelView.transform);
+                    rotator.SetRotation(savedYaw);
+                    Plugin.Logger.LogInfo(
+                        $"TailorTrader PROBE: [оружие] _rotator переинициализирован на свежий transform модели, угол восстановлен (yaw={savedYaw}).");
+                }
+                else
+                {
+                    Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] __instance._rotator == null — нечего переинициализировать.");
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] переинициализация _rotator упала: {e}");
+            }
 
             // Полная пересборка через Show() создаёт НОВЫЕ рендереры — все закэшированные ссылки с
             // прошлой сборки (шлем для прицела, текстура шлема, Weapon_root) теперь смотрят на
