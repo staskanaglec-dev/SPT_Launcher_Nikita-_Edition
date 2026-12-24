@@ -99,7 +99,12 @@ public static class ServicesTabPatch
 
             // PlayerModelView.Show(...) асинхронный (грузит бандлы и строит модель не мгновенно) —
             // дожидаемся реального завершения, прежде чем лезть в рендереры, иначе их ещё не будет.
-            await playerModelView.Show(profile, inventoryController, null, 0f, null, false);
+            // ПОСЛЕДНИЙ параметр — animateWeapon. Был false — из-за этого PlayerModelView.ModelPlayerPoser
+            // (MenuPlayerPoser, нужен для DropWeapon()/IdleReady(), см. TryApplyWeaponPose) не создаётся
+            // вообще (лог подтвердил: "ModelPlayerPoser == null"). Включаем true, чтобы поза при скрытии
+            // оружия по ПКМ реально менялась — если появится лишняя анимация (покачивание и т.п.),
+            // будем разбираться отдельно.
+            await playerModelView.Show(profile, inventoryController, null, 0f, null, true);
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: PlayerModelView.Show() завершился — это та самая ВИДИМАЯ модель. Перебираю рендереры внутри неё...");
             DumpVisibleModelRenderers(playerModelView.transform);
