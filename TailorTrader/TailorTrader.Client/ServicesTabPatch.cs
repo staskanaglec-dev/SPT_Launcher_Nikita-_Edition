@@ -848,6 +848,18 @@ public static class ServicesTabPatch
                         __instance.ShowPreview();
                         Plugin.Logger.LogInfo(
                             "TailorTrader PROBE: [раздевание] откатил _fullyEquipped обратно на true и вызвал ShowPreview() — экипировка не должна была успеть пропасть визуально.");
+
+                        // Стасян подтвердил: экипировка больше не пропадает, НО зум сломался — стал
+                        // целиться в пах. Причина: ShowPreview() пересобирает модель заново (новые
+                        // рендереры), и наш закэшированный _helmetRendererForAim (с ПРОШЛОЙ сборки
+                        // модели) либо уничтожен, либо смотрит не туда. Переискиваем шлем заново тем
+                        // же способом, что и при первом открытии экрана (ApplyTestHelmetTexture и
+                        // так пере-находит + пере-красит шлем — идемпотентно, повторный вызов безвреден).
+                        var playerModelView = __instance._playerModelView;
+                        if (playerModelView != null)
+                        {
+                            ApplyTestHelmetTexture(playerModelView.transform);
+                        }
                     }
                     catch (System.Exception e)
                     {
