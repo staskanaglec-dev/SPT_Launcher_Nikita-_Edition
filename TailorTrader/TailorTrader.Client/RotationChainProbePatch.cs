@@ -40,15 +40,25 @@ public static class RotationChainProbePatch
         Plugin.Logger.LogInfo(
             $"TailorTrader PROBE: [цепочка-вращения] TacticalClothingView.OnDrag сработал. delta={pointerData?.delta} isOverPlayerModel={__instance._isOverPlayerModel} rotator!=null={rot != null} CurrentYaw-ДО-неизвестно(это постфикс)={(rot != null ? rot.CurrentYaw.ToString() : "n/a")}");
 
-        // РУЧНОЙ ПРИВОД (обход бага): родной путь DragTrigger.OnDrag -> этот OnDrag ->
-        // XCoordRotation.SetRotation() доходит до этой точки нормально (видно по логам
-        // выше), но дальше, внутри ЭТОГО метода, что-то (неизвестное условие, IL-тело
-        // недоступно для анализа через метаданные) не даёт дойти до реального
-        // SetRotation() — ни разу не было зафиксировано патчем на самом SetRotation().
-        // Раз у нас и так есть точная дельта мыши в pointerData, крутим модель сами,
-        // но ТОЛЬКО когда уже подтверждено, что родной путь сломан в эту сессию экрана
-        // (см. ServicesTabPatch._rotationNeedsManualDrive — выставляется один раз сразу
-        // после первой нашей пересборки модели и держится до следующего открытия экрана).
+        // РУЧНОЙ ПРИВОД — ПОПРОБОВАН И ОТКЛЮЧЁН. Идея была: раз DragTrigger.OnDrag и этот
+        // OnDrag доходят нормально, а XCoordRotation.SetRotation() из них почему-то не
+        // вызывается (см. комментарий у XCoordRotation_SetRotation_* ниже), вызвать
+        // SetRotation() самим, вручную, из pointerData.delta. СТАСЯН ПРОВЕРИЛ В ИГРЕ —
+        // результат оказался ложным: CurrentYaw в логах менялся ожидаемо (плавно, в
+        // обе стороны по мышке), НО визуально тело персонажа не поворачивалось вообще —
+        // вместо этого по модели побежали блики/отражения, будто движется само освещение
+        // (особенно заметно на стёклах очков — вспыхивают красным то в одном кадре, то
+        // гаснут в следующем). Значит SetRotation() на Transform, на который мы вручную
+        // навели __instance._rotator (playerModelView.transform после пересборки), не
+        // является тем же самым Transform'ом, что реально определяет видимую ориентацию
+        // силуэта — либо он что-то другое (не корневой transform модели), либо что-то ЕЩЁ
+        // (не найденное) каждый кадр сбрасывает видимый поворot обратно, успевая оставить
+        // только мимолётный скачок в освещении/бликах от одного кадра на рендере. Дальше
+        // копать без доступа к декомпиляции IL-тела самого OnDrag()/SetRotation() (метаданные
+        // ECMA-335 дают только сигнатуры, не тела методов — а это уже вне доступных здесь
+        // инструментов) смысла нет — поэтому ручной привод ОТКЛЮЧЁН, остаётся только
+        // диагностика (логи выше), чтобы не портить картинку лишним багом поверх старого.
+        /*
         if (ServicesTabPatch._rotationNeedsManualDrive && rot != null && pointerData != null)
         {
             try
@@ -62,6 +72,7 @@ public static class RotationChainProbePatch
                 Plugin.Logger.LogError($"TailorTrader PROBE: [цепочка-вращения] ручной привод вращения упал: {e}");
             }
         }
+        */
     }
 
     public static void XCoordRotation_Rotate_Prefix(XCoordRotation __instance, float angle)
