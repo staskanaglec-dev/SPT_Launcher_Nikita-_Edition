@@ -181,6 +181,16 @@ public class Plugin : BasePlugin
             new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_Rotate_Postfix)),
             new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_Rotate_Prefix)));
 
+        // IL2CPP сам сказал в предупреждении при патче Rotate(float) выше: этот метод
+        // инлайнится, реально зовётся SetRotation(Single) — и диагностика подтвердила:
+        // ни одного "Rotate() ВЫЗВАН" за весь тест, хотя OnDrag срабатывал десятки раз.
+        // Патчим SetRotation напрямую.
+        SafePatch(
+            "XCoordRotation.SetRotation",
+            AccessTools.Method(typeof(EFT.Utilities.XCoordRotation), nameof(EFT.Utilities.XCoordRotation.SetRotation)),
+            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_SetRotation_Postfix)),
+            new HarmonyMethod(typeof(RotationChainProbePatch), nameof(RotationChainProbePatch.XCoordRotation_SetRotation_Prefix)));
+
         Logger.LogInfo("TailorTrader.Client: Load() done.");
     }
 }

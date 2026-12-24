@@ -52,4 +52,25 @@ public static class RotationChainProbePatch
         Plugin.Logger.LogInfo(
             $"TailorTrader PROBE: [цепочка-вращения] XCoordRotation.Rotate() завершился. angle={angle} CurrentYaw-после={__instance.CurrentYaw}");
     }
+
+    // IL2CPP сам предупредил при патче (Il2CppInterop warning в логе): Rotate(float) —
+    // "маленький метод, который игра никогда не вызывает напрямую, вызовы инлайнятся,
+    // реально зовётся SetRotation(Single) — патчить его, если только не достаётся через
+    // делегат/рефлексию". И ПОДТВЕРДИЛОСЬ: за весь тест ни одного "Rotate() ВЫЗВАН" в
+    // логе не появилось, хотя и DragTrigger.OnDrag, и TacticalClothingView.OnDrag
+    // срабатывали десятки раз подряд с реальными ненулевыми дельтами мыши. Значит
+    // TacticalClothingView.OnDrag на самом деле напрямую (через инлайн) зовёт
+    // SetRotation(yaw), минуя Rotate(angle) целиком. Патчим SetRotation вместо Rotate,
+    // чтобы увидеть: вызывается ли он вообще в "безоружном" состоянии, и с каким yaw.
+    public static void XCoordRotation_SetRotation_Prefix(XCoordRotation __instance, float yaw)
+    {
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: [цепочка-вращения] XCoordRotation.SetRotation() ВЫЗВАН. yaw-аргумент={yaw} CurrentYaw-до={__instance.CurrentYaw}");
+    }
+
+    public static void XCoordRotation_SetRotation_Postfix(XCoordRotation __instance, float yaw)
+    {
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: [цепочка-вращения] XCoordRotation.SetRotation() завершился. yaw-аргумент={yaw} CurrentYaw-после={__instance.CurrentYaw}");
+    }
 }
