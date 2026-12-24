@@ -275,6 +275,42 @@ public static class ServicesTabPatch
         }
     }
 
+    // Нашли через /tmp/metadump (поиск по "PlayerModelView"/"MenuPlayerPoser"): скрытие рендерера
+    // оружия НЕ трогает позу — руки/плечи остаются в позе "держу оружие", просто сам ствол невидим
+    // (Стасян прислал скриншот — именно так и выглядело). За позу отдельно отвечает
+    // PlayerModelView.ModelPlayerPoser (MenuPlayerPoser), у него есть ГОТОВЫЕ методы: DropWeapon()
+    // ("уронить" оружие — поза без оружия в руках, именно то, что нужно для скрытия) и IdleReady()
+    // (поза "наготове" с оружием — пробуем её для возврата позы при показе оружия обратно).
+    private static void TryApplyWeaponPose(TacticalClothingView instance, bool hidden)
+    {
+        try
+        {
+            var pmv = instance._playerModelView;
+            if (pmv == null) return;
+            var poser = pmv.ModelPlayerPoser;
+            if (poser == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] ModelPlayerPoser == null — позу поменять не могу.");
+                return;
+            }
+
+            if (hidden)
+            {
+                poser.DropWeapon();
+                Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] poser.DropWeapon() вызван — руки должны расслабиться, без хвата оружия.");
+            }
+            else
+            {
+                poser.IdleReady();
+                Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] poser.IdleReady() вызван — пробуем вернуть позу удержания оружия.");
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: TryApplyWeaponPose(hidden={hidden}) упал: {e}");
+        }
+    }
+
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
     // Это НЕ связано с зумом/расширением Маши (подтверждено логом — к моменту переключения они
@@ -1016,6 +1052,7 @@ public static class ServicesTabPatch
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
                 ApplyWeaponHiddenState();
+                TryApplyWeaponPose(__instance, _weaponHiddenForMasha);
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
