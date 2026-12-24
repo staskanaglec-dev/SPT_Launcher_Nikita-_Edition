@@ -97,11 +97,13 @@ public static class ServicesTabPatch
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: Show_Postfix для Маши — перерисовываем 3D-модель реальным профилем игрока");
 
-            // Запоминаем именно ЭТОТ inventoryController — он нужен позже (RMB-обработчик и
-            // Close_Postfix) для SetWeaponRemovedFromInventory, а своего способа достать его из
-            // __instance в любой момент у нас нет (приватное поле _inventoryController есть, но
-            // раз он и так уже передаётся сюда параметром — проще один раз закэшировать).
+            // Запоминаем именно ЭТОТ inventoryController и profile — нужны позже (RMB-обработчик и
+            // Close_Postfix) для SetWeaponRemovedFromInventory И для повторного вызова настоящего
+            // playerModelView.Show(...) (см. комментарий у места использования в Update_Postfix —
+            // ShowPreview() оказался лёгким переключателем видимости, а НЕ полной пересборкой из
+            // актуальных данных инвентаря, поэтому обычный ShowPreview() не видит изменение слота).
             _inventoryControllerForWeapon = inventoryController;
+            _profileForWeapon = profile;
 
             // PlayerModelView.Show(...) асинхронный (грузит бандлы и строит модель не мгновенно) —
             // дожидаемся реального завершения, прежде чем лезть в рендереры, иначе их ещё не будет.
@@ -411,6 +413,7 @@ public static class ServicesTabPatch
     // закрытии экрана (см. Close_Postfix), и стараемся не оставлять слоты пустыми дольше, чем нужно
     // для одного ShowPreview().
     private static InventoryController _inventoryControllerForWeapon;
+    private static Profile _profileForWeapon;
     private static Item _savedPrimaryWeaponItem;
     private static Item _savedSecondaryWeaponItem;
     private static bool _weaponSlotsEmptied;
@@ -507,6 +510,43 @@ public static class ServicesTabPatch
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: SetWeaponRemovedFromInventory({hidden}) упал: {e}");
+        }
+    }
+
+    // ШАГ 2 решения: меняем слот (SetWeaponRemovedFromInventory), ПОТОМ заново вызываем НАСТОЯЩИЙ
+    // playerModelView.Show(profile, inventoryController, ...) — не ShowPreview() (который, судя по
+    // логу, не подхватывает изменение слота — похоже, просто переключает видимость уже готовых
+    // объектов по _fullyEquipped, а не строит модель заново из живых данных). async void — тот же
+    // паттерн, что и Show_Postfix: вызывается "выстрелил и забыл" из синхронного Update_Postfix.
+    private static async void RebuildModelAfterWeaponToggle(TacticalClothingView instance, bool hidden)
+    {
+        try
+        {
+            var playerModelView = instance._playerModelView;
+            if (playerModelView == null || _profileForWeapon == null || _inventoryControllerForWeapon == null)
+            {
+                Plugin.Logger.LogWarning(
+                    "TailorTrader PROBE: [оружие] RebuildModelAfterWeaponToggle — не хватает данных (playerModelView/profile/inventoryController) для повторного Show().");
+                return;
+            }
+
+            SetWeaponRemovedFromInventory(hidden);
+
+            await playerModelView.Show(_profileForWeapon, _inventoryControllerForWeapon, null, 0f, null, true);
+            Plugin.Logger.LogInfo(
+                $"TailorTrader PROBE: [оружие] повторный playerModelView.Show() завершился (hidden={hidden}) — модель должна быть по-настоящему пересобрана с учётом изменённого слота.");
+
+            // Полная пересборка через Show() создаёт НОВЫЕ рендереры — все закэшированные ссылки с
+            // прошлой сборки (шлем для прицела, текстура шлема, Weapon_root) теперь смотрят на
+            // уничтоженные объекты. Ищем всё заново, как и после обычного открытия экрана.
+            _helmetSearchDone = false;
+            _helmetTextureApplied = false;
+            _weaponRootSearchDone = false;
+            _weaponRootCandidateCount = 0;
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: RebuildModelAfterWeaponToggle(hidden={hidden}) упал: {e}");
         }
     }
 
@@ -1250,35 +1290,22 @@ public static class ServicesTabPatch
             // ПКМ больше не "раздевает" (откатываем выше) — вместо этого на каждое нажатие (не
             // удержание) переключаем видимость ТОЛЬКО оружия в руках. СНАЧАЛА пробовали просто
             // прятать рендерер (ApplyWeaponHiddenState/Weapon_root) — ствол пропадал, но руки
-            // оставались в позе хвата (Стасян подтвердил скриншотом). Стасян сам проверил: если
-            // по-настоящему снять оружие в инвентаре — поза сама становится расслабленной. Значит
-            // дело не в рендерере, а в данных инвентаря — используем родной игровой механизм
-            // "скрыть слот" (SetWeaponHiddenFromSelf, см. комментарий там) и ПЕРЕСОБИРАЕМ модель
-            // заново через ShowPreview(), чтобы построитель увидел персонажа по-настоящему безоружным.
+            // оставались в позе хвата. Потом пробовали _hiddenFromSelf (не сработало вообще —
+            // оружие осталось видимым). Теперь меняем слот напрямую (SetWeaponRemovedFromInventory) —
+            // НО лог подтвердил, что простой __instance.ShowPreview() тоже НЕ подхватывает это
+            // изменение (оружие остаётся на месте): судя по всему, ShowPreview() — это лёгкое
+            // переключение видимости уже готовых объектов по _fullyEquipped (вот почему помогает
+            // откату "раздевания" выше), а НЕ полная пересборка модели из живых данных инвентаря.
+            // Единственное место, которое ТОЧНО строит модель заново из profile/inventoryController —
+            // это сам playerModelView.Show(...) (тот же вызов, что в Show_Postfix при открытии
+            // экрана). Поэтому вызываем ЕГО повторно — см. RebuildModelAfterWeaponToggle ниже.
             if (Input.GetMouseButtonDown(1) && __instance._isOverPlayerModel)
             {
                 _weaponHiddenForMasha = !_weaponHiddenForMasha;
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
 
-                SetWeaponRemovedFromInventory(_weaponHiddenForMasha);
-                try
-                {
-                    __instance.ShowPreview();
-                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] ShowPreview() вызван после прямого изменения слота инвентаря — модель должна пересобраться без/с оружием.");
-
-                    // Модель пересобрана — старые кэши (шлем для прицела, текстура шлема, Weapon_root)
-                    // теперь смотрят на уничтоженные объекты, ищем заново (как и в откате экипировки
-                    // по ПКМ выше).
-                    _helmetSearchDone = false;
-                    _helmetTextureApplied = false;
-                    _weaponRootSearchDone = false;
-                    _weaponRootCandidateCount = 0;
-                }
-                catch (System.Exception e)
-                {
-                    Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] ShowPreview() после смены _hiddenFromSelf упал: {e}");
-                }
+                RebuildModelAfterWeaponToggle(__instance, _weaponHiddenForMasha);
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
@@ -1428,10 +1455,11 @@ public static class ServicesTabPatch
             _weaponRootForHiding = null;
             _weaponRootSearchDone = false;
             _weaponRootCandidateCount = 0;
-            // Чистим кэш inventoryController ТОЛЬКО тут, в finally, ПОСЛЕ попытки восстановления
-            // выше — иначе SetWeaponRemovedFromInventory(false) не найдёт слоты, если что-то
-            // пошло не так до этого момента.
+            // Чистим кэш inventoryController/profile ТОЛЬКО тут, в finally, ПОСЛЕ попытки
+            // восстановления выше — иначе SetWeaponRemovedFromInventory(false) не найдёт слоты,
+            // если что-то пошло не так до этого момента.
             _inventoryControllerForWeapon = null;
+            _profileForWeapon = null;
         }
     }
 
