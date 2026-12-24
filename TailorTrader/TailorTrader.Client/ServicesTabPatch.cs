@@ -67,8 +67,18 @@ public static class ServicesTabPatch
         TacticalClothingView __instance,
         Trader trader,
         Profile profile,
-        InventoryController inventoryController)
+        InventoryController inventoryController,
+        OfflineHealthController healthController,
+        QuestBook quests,
+        AchievementsBook achievements,
+        ItemUiContext context,
+        IEftSession session)
     {
+        // Если это наш собственный повторный вызов Show() (из RebuildModelAfterWeaponToggle), а не
+        // "свежее открытие экрана" — не сбрасываем _weaponHiddenForMasha и не трогаем слот инвентаря
+        // заново: SetWeaponRemovedFromInventory уже был вызван ДО этого Show(), и сбрасывать его
+        // результат здесь было бы неправильно (мы как раз хотим, чтобы модель построилась БЕЗ оружия).
+        bool isProgrammaticWeaponRebuild = _weaponRebuildInProgress;
         // ДИАГНОСТИКА: проверяем сам факт вызова Show() при переключении между вкладками торговцев.
         Plugin.Logger.LogInfo(
             $"TailorTrader PROBE: Show_Postfix СРАБОТАЛ (trader={trader?.Id ?? "null"}). _previewCamera(кэш)={(_previewCamera == null ? "null" : "не null")}");
@@ -97,13 +107,20 @@ public static class ServicesTabPatch
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: Show_Postfix для Маши — перерисовываем 3D-модель реальным профилем игрока");
 
-            // Запоминаем именно ЭТОТ inventoryController и profile — нужны позже (RMB-обработчик и
-            // Close_Postfix) для SetWeaponRemovedFromInventory И для повторного вызова настоящего
-            // playerModelView.Show(...) (см. комментарий у места использования в Update_Postfix —
-            // ShowPreview() оказался лёгким переключателем видимости, а НЕ полной пересборкой из
-            // актуальных данных инвентаря, поэтому обычный ShowPreview() не видит изменение слота).
+            // Запоминаем ВСЕ параметры этого вызова — нужны позже (RMB-обработчик) для
+            // SetWeaponRemovedFromInventory И для повторного вызова ПОЛНОГО настоящего
+            // __instance.Show(...) (см. RebuildModelAfterWeaponToggle — первая попытка звать только
+            // внутренний playerModelView.Show() ломала вращение мышью навсегда, полный Show() нужен
+            // целиком). ВАЖНО: кэшируем именно ЗДЕСЬ, внутри ветки "это Маша", а не раньше — иначе
+            // просмотр вкладок других торговцев перезаписывал бы кэш чужими объектами.
             _inventoryControllerForWeapon = inventoryController;
             _profileForWeapon = profile;
+            _cachedTraderForWeapon = trader;
+            _cachedOfflineHealthControllerForWeapon = healthController;
+            _cachedQuestBookForWeapon = quests;
+            _cachedAchievementsBookForWeapon = achievements;
+            _cachedItemUiContextForWeapon = context;
+            _cachedSessionForWeapon = session;
 
             // PlayerModelView.Show(...) асинхронный (грузит бандлы и строит модель не мгновенно) —
             // дожидаемся реального завершения, прежде чем лезть в рендереры, иначе их ещё не будет.
@@ -158,20 +175,32 @@ public static class ServicesTabPatch
             // повторно по кадрам в Update_Postfix, пока не получится (см. _helmetTextureApplied там же).
             _helmetTextureApplied = false;
             // "Weapon_root" (для скрытия оружия по ПКМ) — тоже свежий поиск при каждом открытии
-            // экрана, и оружие должно начинаться ВИДИМЫМ при каждом новом открытии.
+            // экрана. НО: если это НАШ ЖЕ повторный вызов Show() (isProgrammaticWeaponRebuild) ради
+            // переключения оружия по ПКМ — НЕ сбрасываем _weaponHiddenForMasha и сохранённые Item'ы:
+            // SetWeaponRemovedFromInventory уже отработал ДО этого Show(), и обнулять его результат
+            // здесь было бы неправильно (слот должен остаться пустым/заполненным так, как мы хотели).
             _weaponRootSearchDone = false;
             _weaponRootForHiding = null;
             _weaponRootCandidateCount = 0;
-            _weaponHiddenForMasha = false;
-            // Свежее открытие экрана — оружие ещё никуда не убиралось в эту сессию (на всякий
-            // случай сбрасываем, хотя Close_Postfix и так должен был это сделать на выходе).
-            _savedPrimaryWeaponItem = null;
-            _savedSecondaryWeaponItem = null;
-            _weaponSlotsEmptied = false;
+            if (!isProgrammaticWeaponRebuild)
+            {
+                _weaponHiddenForMasha = false;
+                // Свежее открытие экрана — оружие ещё никуда не убиралось в эту сессию (на всякий
+                // случай сбрасываем, хотя Close_Postfix и так должен был это сделать на выходе).
+                _savedPrimaryWeaponItem = null;
+                _savedSecondaryWeaponItem = null;
+                _weaponSlotsEmptied = false;
+            }
         }
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: Show_Postfix упал: {e}");
+        }
+        finally
+        {
+            // Снимаем флаг ТОЛЬКО тут, в самом конце (после await и всей обработки выше) — он нужен
+            // был только для того, чтобы ветка выше не обнулила переключённое ПКМ состояние оружия.
+            _weaponRebuildInProgress = false;
         }
     }
 
@@ -217,6 +246,20 @@ public static class ServicesTabPatch
     // прячем реальный рендерер оружия — см. комментарий у места использования.
     private static bool _weaponHiddenForMasha;
     private static float _lastRotationDiagLogTime;
+
+    // Закэшированные параметры последнего Show() — нужны, чтобы при переключении оружия по ПКМ
+    // можно было вызвать ПОЛНЫЙ родной __instance.Show(...) ещё раз (а не только внутренний
+    // playerModelView.Show()), который и ломал вращение мышью (см. RebuildModelAfterWeaponToggle).
+    private static Trader _cachedTraderForWeapon;
+    private static OfflineHealthController _cachedOfflineHealthControllerForWeapon;
+    private static QuestBook _cachedQuestBookForWeapon;
+    private static AchievementsBook _cachedAchievementsBookForWeapon;
+    private static ItemUiContext _cachedItemUiContextForWeapon;
+    private static IEftSession _cachedSessionForWeapon;
+    // true ровно между "мы сами вызвали __instance.Show() из RebuildModelAfterWeaponToggle" и
+    // "наш же Show_Postfix на этот вызов закончил работу" — чтобы Show_Postfix знал, что это не
+    // свежее открытие экрана, и не сбрасывал состояние переключателя оружия.
+    private static bool _weaponRebuildInProgress;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -514,72 +557,46 @@ public static class ServicesTabPatch
         }
     }
 
-    // ШАГ 2 решения: меняем слот (SetWeaponRemovedFromInventory), ПОТОМ заново вызываем НАСТОЯЩИЙ
-    // playerModelView.Show(profile, inventoryController, ...) — не ShowPreview() (который, судя по
-    // логу, не подхватывает изменение слота — похоже, просто переключает видимость уже готовых
-    // объектов по _fullyEquipped, а не строит модель заново из живых данных). async void — тот же
-    // паттерн, что и Show_Postfix: вызывается "выстрелил и забыл" из синхронного Update_Postfix.
-    private static async void RebuildModelAfterWeaponToggle(TacticalClothingView instance, bool hidden)
+    // ШАГ 2 решения (и его ИСПРАВЛЕНИЕ): меняем слот (SetWeaponRemovedFromInventory), ПОТОМ заново
+    // вызываем Show(). ПЕРВАЯ попытка вызывала только внутренний playerModelView.Show(...) и
+    // вручную переинициализировала _rotator — лог показал, что это НЕ помогает: CurrentYaw
+    // переставал меняться вообще, в любом состоянии, даже после возврата оружия назад. Значит дело
+    // не только в _rotator.Init(), а в чём-то ещё, что настраивает только ПОЛНЫЙ ванильный
+    // __instance.Show(trader, profile, inventoryController, offlineHealthController, questBook,
+    // achievementsBook, itemUiContext, session) — именно он (а не только внутренняя часть)
+    // отработал на самом первом открытии экрана, когда вращение ещё работало нормально. Поэтому
+    // теперь вызываем ЕГО целиком ещё раз (с теми же параметрами, что были при открытии экрана,
+    // закэшированными в Show_Postfix) — собственный же Show_Postfix сработает на этот вызов опять
+    // и перерисует модель реальным профилем, как обычно.
+    private static void RebuildModelAfterWeaponToggle(TacticalClothingView instance, bool hidden)
     {
         try
         {
-            var playerModelView = instance._playerModelView;
-            if (playerModelView == null || _profileForWeapon == null || _inventoryControllerForWeapon == null)
+            if (_cachedTraderForWeapon == null || _profileForWeapon == null || _inventoryControllerForWeapon == null)
             {
                 Plugin.Logger.LogWarning(
-                    "TailorTrader PROBE: [оружие] RebuildModelAfterWeaponToggle — не хватает данных (playerModelView/profile/inventoryController) для повторного Show().");
+                    "TailorTrader PROBE: [оружие] RebuildModelAfterWeaponToggle — не хватает закэшированных данных для повторного Show().");
                 return;
             }
 
-            // Запоминаем текущий угол поворота модели ДО пересборки — Стасян сам вращал модель
-            // мышкой, и это надо сохранить (иначе после пересборки она станет лицом в исходное
-            // положение, что тоже было бы странно, хоть и не так заметно, как остановка вращения).
-            var rotator = instance._rotator;
-            float savedYaw = rotator != null ? rotator.CurrentYaw : 0f;
-
             SetWeaponRemovedFromInventory(hidden);
 
-            await playerModelView.Show(_profileForWeapon, _inventoryControllerForWeapon, null, 0f, null, true);
+            _weaponRebuildInProgress = true;
+            instance.Show(
+                _cachedTraderForWeapon,
+                _profileForWeapon,
+                _inventoryControllerForWeapon,
+                _cachedOfflineHealthControllerForWeapon,
+                _cachedQuestBookForWeapon,
+                _cachedAchievementsBookForWeapon,
+                _cachedItemUiContextForWeapon,
+                _cachedSessionForWeapon);
             Plugin.Logger.LogInfo(
-                $"TailorTrader PROBE: [оружие] повторный playerModelView.Show() завершился (hidden={hidden}) — модель должна быть по-настоящему пересобрана с учётом изменённого слота.");
-
-            // НАЙДЕННЫЙ БАГ (Стасян заметил: "модель перестала крутиться" после ПКМ): вращение
-            // мышкой обеспечивает EFT.Utilities.XCoordRotation (__instance._rotator) — он кэширует
-            // Transform модели ОДИН РАЗ через Init(Transform), и эта привязка вызывается только
-            // ВНУТРИ ванильного TacticalClothingView.Show(), которое мы тут в обход вызываем не
-            // через него, а напрямую через playerModelView.Show(). Из-за этого _rotator остаётся
-            // привязан к УЖЕ уничтоженному transform-у предыдущей сборки модели. Чиним вручную —
-            // переинициализируем _rotator на свежий playerModelView.transform и возвращаем
-            // сохранённый угол поворота.
-            try
-            {
-                if (rotator != null)
-                {
-                    rotator.Init(playerModelView.transform);
-                    rotator.SetRotation(savedYaw);
-                    Plugin.Logger.LogInfo(
-                        $"TailorTrader PROBE: [оружие] _rotator переинициализирован на свежий transform модели, угол восстановлен (yaw={savedYaw}).");
-                }
-                else
-                {
-                    Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] __instance._rotator == null — нечего переинициализировать.");
-                }
-            }
-            catch (System.Exception e)
-            {
-                Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] переинициализация _rotator упала: {e}");
-            }
-
-            // Полная пересборка через Show() создаёт НОВЫЕ рендереры — все закэшированные ссылки с
-            // прошлой сборки (шлем для прицела, текстура шлема, Weapon_root) теперь смотрят на
-            // уничтоженные объекты. Ищем всё заново, как и после обычного открытия экрана.
-            _helmetSearchDone = false;
-            _helmetTextureApplied = false;
-            _weaponRootSearchDone = false;
-            _weaponRootCandidateCount = 0;
+                $"TailorTrader PROBE: [оружие] повторный ПОЛНЫЙ __instance.Show() вызван (hidden={hidden}) — должен отработать и собственный Show_Postfix, как при обычном открытии экрана.");
         }
         catch (System.Exception e)
         {
+            _weaponRebuildInProgress = false;
             Plugin.Logger.LogError($"TailorTrader PROBE: RebuildModelAfterWeaponToggle(hidden={hidden}) упал: {e}");
         }
     }
@@ -1508,6 +1525,12 @@ public static class ServicesTabPatch
             // если что-то пошло не так до этого момента.
             _inventoryControllerForWeapon = null;
             _profileForWeapon = null;
+            _cachedTraderForWeapon = null;
+            _cachedOfflineHealthControllerForWeapon = null;
+            _cachedQuestBookForWeapon = null;
+            _cachedAchievementsBookForWeapon = null;
+            _cachedItemUiContextForWeapon = null;
+            _cachedSessionForWeapon = null;
         }
     }
 
