@@ -171,6 +171,9 @@ public static class ServicesTabPatch
             // Свежее открытие — сбрасываем отслеживание мыши для ручного привода вращения,
             // чтобы первый кадр не посчитал огромную дельту от позиции курсора из прошлой сессии.
             _lastMousePosForManualRotation = null;
+            // Свежее открытие — камера должна начинаться с исходного (ванильного) угла обзора,
+            // а не с того, что осталось от прошлого визита к Маше.
+            _cameraOrbitYawDegrees = 0f;
         }
         catch (System.Exception e)
         {
@@ -233,6 +236,13 @@ public static class ServicesTabPatch
     // _yaw += delta.x * 0.3f) — там тот же сценарий (вращение превью персонажа мышью), так что
     // их подобранная чувствительность — разумная стартовая точка. Можно подправить после теста.
     private const float CameraOrbitDegreesPerPixel = 0.3f;
+
+    // Накопленный угол орбиты камеры (наша замена сломанного вращения модели). Копится от
+    // перетаскивания мышью, применяется АБСОЛЮТНО (не инкрементально) к исходным локальным
+    // pos/rot камеры каждый кадр — см. комментарий в Update_Postfix. Сбрасывается в 0 только
+    // при свежем открытии экрана Маши (Show_Postfix), НЕ сбрасывается при ПКМ/смене оружия —
+    // так что в отличие от ванильного вращения угол обзора переживает переключение оружия.
+    private static float _cameraOrbitYawDegrees;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -1386,9 +1396,30 @@ public static class ServicesTabPatch
             // камерой" выглядят ОДИНАКОВО — а камера (_previewCamera) у нас уже полностью своя,
             // мы ею и так управляем для зума "прицел на шлем", и она НИКАК не зависит от
             // сломанного _rotator/XCoordRotation. Поэтому вместо попытки оживить вращение модели
-            // просто вращаем _previewCamera вокруг модели (Transform.RotateAround) — это чинит
-            // проблему архитектурно (вращение никогда больше не "ломается" после ПКМ, потому что
-            // оно вообще не завязано на playerModelView.Show()/_rotator).
+            // просто вращаем _previewCamera вокруг модели — это чинит проблему архитектурно
+            // (вращение никогда больше не "ломается" после ПКМ, потому что оно вообще не завязано
+            // на playerModelView.Show()/_rotator).
+            //
+            // ПЕРВЫЙ ВАРИАНТ (Transform.RotateAround с мировым пивотом "позиция модели + 0.9м
+            // вверх") ПРОВАЛИЛСЯ: Стасян прислал скриншоты — камера просто ЕДЕТ вбок по X, модель
+            // не поворачивается вокруг себя вообще. Причина: наш мировой пивот не совпадает с
+            // реальной "сценой" превью (похоже, модель рендерится отдельной камерой в какой-то
+            // свой локальный "бокс" превью, а не в тех же мировых координатах, что и
+            // playerModelView.transform.position) — поэтому мировая RotateAround с нашим
+            // пивотом/осью давала орбиту с огромным (и непредсказуемым) радиусом, что на глаз
+            // неотличимо от бокового "страйфа".
+            //
+            // ВТОРОЙ ВАРИАНТ (ТЕКУЩИЙ): работаем ТОЛЬКО в ЛОКАЛЬНЫХ координатах относительно
+            // РОДИТЕЛЯ камеры (_previewCamera.transform.parent) — в точности то пространство, в
+            // котором уже и так корректно работает существующий зум "прицел на шлем"
+            // (_previewCameraOriginalLocalPos/_previewCameraOriginalLocalRot — localPosition/
+            // localRotation ОТНОСИТЕЛЬНО этого же родителя). Раз зум в этом пространстве уже
+            // работает правильно — родитель камеры и есть надёжная "сцена превью", и вращать
+            // камеру нужно вокруг ЕГО локального начала координат/оси Y, а не вокруг
+            // угаданной мировой точки. Копим угол _cameraOrbitYawDegrees от мышки и КАЖДЫЙ кадр
+            // (не только во время драга) пересчитываем localPosition/localRotation camera
+            // ЗАНОВО от исходных (захваченных при открытии экрана) локальных pos/rot — абсолютно,
+            // а не инкрементально, чтобы не накапливалась ошибка.
             try
             {
                 if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && __instance._isOverPlayerModel)
@@ -1397,19 +1428,11 @@ public static class ServicesTabPatch
                     if (_lastMousePosForManualRotation.HasValue)
                     {
                         float deltaX = mousePos.x - _lastMousePosForManualRotation.Value.x;
-                        var playerModelViewForOrbit = __instance._playerModelView;
-                        if (!Mathf.Approximately(deltaX, 0f) && _previewCamera != null && playerModelViewForOrbit != null)
+                        if (!Mathf.Approximately(deltaX, 0f))
                         {
-                            // Пивот — примерно грудь/центр модели, а не её корень (обычно в районе
-                            // стоп), иначе будет похоже на "камера крутится вокруг ног".
-                            Vector3 pivot = playerModelViewForOrbit.transform.position + Vector3.up * 0.9f;
-                            Vector3 axis = _previewCamera.transform.parent != null
-                                ? _previewCamera.transform.parent.up
-                                : Vector3.up;
-                            // Знак минус — чтобы направление вращения совпадало с тем, что было
-                            // у ванильного вращения модели (тащим вправо -> видим правый бок).
-                            float degrees = -deltaX * CameraOrbitDegreesPerPixel;
-                            _previewCamera.transform.RotateAround(pivot, axis, degrees);
+                            // Знак минус — чтобы направление совпадало с тем, что было у
+                            // ванильного вращения модели (тащим вправо -> видим правый бок).
+                            _cameraOrbitYawDegrees -= deltaX * CameraOrbitDegreesPerPixel;
                         }
                     }
                     _lastMousePosForManualRotation = mousePos;
@@ -1417,6 +1440,13 @@ public static class ServicesTabPatch
                 else
                 {
                     _lastMousePosForManualRotation = null;
+                }
+
+                if (_previewCamera != null && !Mathf.Approximately(_cameraOrbitYawDegrees, 0f))
+                {
+                    Quaternion orbit = Quaternion.AngleAxis(_cameraOrbitYawDegrees, Vector3.up);
+                    _previewCamera.transform.localPosition = orbit * _previewCameraOriginalLocalPos;
+                    _previewCamera.transform.localRotation = orbit * _previewCameraOriginalLocalRot;
                 }
             }
             catch (System.Exception e)
