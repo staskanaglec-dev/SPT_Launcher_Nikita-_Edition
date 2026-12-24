@@ -1477,15 +1477,28 @@ public static class ServicesTabPatch
                     // кобуры при развороте). Чиним, не трогая саму формулу поворота (она верна),
                     // а просто увеличивая горизонтальный радиус ПЕРЕД поворотом — так камера на
                     // боковых углах не залетает внутрь модели.
-                    Vector3 basePos = _previewCameraOriginalLocalPos;
-                    Vector3 scaledLocalPos = new Vector3(
-                        basePos.x * CameraOrbitRadiusMultiplier,
-                        basePos.y,
-                        basePos.z * CameraOrbitRadiusMultiplier);
+                    // НОВОЕ: пока активен зум "прицел на шлем" (fov меньше исходного — Стасян
+                    // крутит колесо), НЕ трогаем позицию/поворот камеры здесь вообще. Причина
+                    // "дёрганого зума в пах": код зума чуть ниже считает направление взгляда на
+                    // шлем ЗАНОВО каждый кадр от ТЕКУЩЕЙ world-позиции камеры
+                    // (_previewCamera.transform.position) — а мы эту позицию тоже меняли каждый
+                    // кадр (орбита), так что два куска кода дёргали камеру туда-сюда одновременно.
+                    // Решение: во время активного зума отдаём камеру целиком зум-коду (позиция
+                    // просто "замораживается" на том месте/угле орбиты, где была до начала
+                    // скролла — зум целится в шлем ИМЕННО с этого ракурса, что даже удобнее).
+                    bool zoomEngaged = _previewCamera.fieldOfView < _previewCameraOriginalFov - 0.5f;
+                    if (!zoomEngaged)
+                    {
+                        Vector3 basePos = _previewCameraOriginalLocalPos;
+                        Vector3 scaledLocalPos = new Vector3(
+                            basePos.x * CameraOrbitRadiusMultiplier,
+                            basePos.y,
+                            basePos.z * CameraOrbitRadiusMultiplier);
 
-                    Quaternion orbit = Quaternion.AngleAxis(_cameraOrbitYawDegrees, Vector3.up);
-                    _previewCamera.transform.localPosition = orbit * scaledLocalPos;
-                    _previewCamera.transform.localRotation = orbit * _previewCameraOriginalLocalRot;
+                        Quaternion orbit = Quaternion.AngleAxis(_cameraOrbitYawDegrees, Vector3.up);
+                        _previewCamera.transform.localPosition = orbit * scaledLocalPos;
+                        _previewCamera.transform.localRotation = orbit * _previewCameraOriginalLocalRot;
+                    }
                 }
             }
             catch (System.Exception e)
@@ -1526,10 +1539,16 @@ public static class ServicesTabPatch
                     (targetPoint - camPos).normalized,
                     _previewCamera.transform.parent != null ? _previewCamera.transform.parent.up : Vector3.up);
 
+                // ВАЖНО: "откуда" слёрпим — это ПОВЁРНУТЫЙ по орбите поворот (orbit *
+                // _previewCameraOriginalLocalRot), а не голый исходный _previewCameraOriginalLocalRot.
+                // Иначе при начале зума (zoomT только-только > 0) поворот камеры рывком прыгал бы
+                // от текущего угла орбиты к исходному — ровно то резкое "дёрганье", которое видел
+                // Стасян.
+                Quaternion orbitedLocalRot = Quaternion.AngleAxis(_cameraOrbitYawDegrees, Vector3.up) * _previewCameraOriginalLocalRot;
                 _previewCamera.transform.rotation = Quaternion.Slerp(
                     _previewCamera.transform.parent != null
-                        ? _previewCamera.transform.parent.rotation * _previewCameraOriginalLocalRot
-                        : _previewCameraOriginalLocalRot,
+                        ? _previewCamera.transform.parent.rotation * orbitedLocalRot
+                        : orbitedLocalRot,
                     lookAtHelmet,
                     zoomT);
             }
