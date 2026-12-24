@@ -61,6 +61,12 @@ public static class ServicesTabPatch
     // True<->False, и именно от него зависит, показана ли экипировка. Шаг 1 (этот патч): для Маши
     // НИКОГДА не даём полю стать false — экипировка просто перестаёт прятаться. Шаг 2 (отдельно,
     // после проверки этого шага) — спрятать оружие по тому же клику вместо неё.
+    //
+    // ПРОВЕРЕНО НЕ СРАБОТАЛО: лог со строкой "подменяю на true" НИ РАЗУ не появился, хотя
+    // экипировка по-прежнему пропадала — значит ванильный код пишет в поле НЕ через этот managed
+    // сеттер (типично для IL2CPP: нативный код может писать в поле напрямую по смещению, а
+    // get_/set_-обёртки существуют только для НАШЕГО managed-кода). Патч не удаляю (безвреден),
+    // но полагаться на него нельзя — ищем настоящее место обработки клика.
     [HarmonyPatch(typeof(TacticalClothingView), "set__fullyEquipped")]
     [HarmonyPrefix]
     public static void SetFullyEquipped_Prefix(TacticalClothingView __instance, ref bool p0)
@@ -71,6 +77,26 @@ public static class ServicesTabPatch
                 "TailorTrader PROBE: [раздевание] попытка выставить _fullyEquipped=false у Маши — подменяю на true (экипировка остаётся).");
             p0 = true;
         }
+    }
+
+    // Кандидаты на обработчик самого клика ПКМ — компилятор сгенерировал их как лямбды №42
+    // ВНУТРИ TacticalClothingView.Show() (видно по имени), берущие PointerEventData — типичная
+    // форма EventTrigger-колбэка на PointerDown/PointerUp. Пока только логируем (ничего не
+    // блокируем), чтобы подтвердить, что это действительно ПКМ-обработчики, прежде чем патчить.
+    [HarmonyPatch(typeof(TacticalClothingView), "_Show_b__42_0")]
+    [HarmonyPrefix]
+    public static void ShowLambda0_Prefix(TacticalClothingView __instance, UnityEngine.EventSystems.PointerEventData _)
+    {
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: [раздевание] _Show_b__42_0 сработала. button={_?.button}, trader={__instance._trader?.Id ?? "null"}, _fullyEquipped={__instance._fullyEquipped}");
+    }
+
+    [HarmonyPatch(typeof(TacticalClothingView), "_Show_b__42_1")]
+    [HarmonyPrefix]
+    public static void ShowLambda1_Prefix(TacticalClothingView __instance, UnityEngine.EventSystems.PointerEventData _)
+    {
+        Plugin.Logger.LogInfo(
+            $"TailorTrader PROBE: [раздевание] _Show_b__42_1 сработала. button={_?.button}, trader={__instance._trader?.Id ?? "null"}, _fullyEquipped={__instance._fullyEquipped}");
     }
 
     // Этап 2: у Маши этот экран не должен показывать "голое тело под одежду" (ванильная логика
