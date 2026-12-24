@@ -244,6 +244,12 @@ public static class ServicesTabPatch
     // так что в отличие от ванильного вращения угол обзора переживает переключение оружия.
     private static float _cameraOrbitYawDegrees;
 
+    // Во сколько раз увеличиваем горизонтальный радиус орбиты относительно исходного (0.49 —
+    // подобран под фронтальный кадр, см. комментарий в Update_Postfix). 2.2 — отправная точка,
+    // можно подправить после теста (больше — камера на боковых углах дальше от модели, "безопаснее",
+    // но весь кадр при повороте немного отъезжает назад/меняет масштаб).
+    private const float CameraOrbitRadiusMultiplier = 2.2f;
+
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
     // "Weapon_root" — это ОБЩЕЕ имя узла оружейного рига (не завязано на конкретную модель оружия,
@@ -1444,8 +1450,25 @@ public static class ServicesTabPatch
 
                 if (_previewCamera != null && !Mathf.Approximately(_cameraOrbitYawDegrees, 0f))
                 {
+                    // Лог (BepInEx/LogOutput.log) подтвердил: localPos=(0.00, -0.20, 0.49) —
+                    // камера сидит СТРОГО на оси Z родителя (X=0), т.е. горизонтальный радиус
+                    // орбиты = |Z| = 0.49. Сам поворот оказался МАТЕМАТИЧЕСКИ ПРАВИЛЬНЫМ (это
+                    // настоящая орбита, не страйф) — но этот радиус подобран под ФРОНТАЛЬНЫЙ
+                    // кадр (чтобы влезла вся фигура по ширине плеч), а у человека ширина плеч
+                    // (~0.5) намного больше глубины грудь-спина (~0.2-0.3). Поэтому тот же самый
+                    // радиус на повороте ближе к ~90° (профиль) подводит камеру почти ВПЛОТНУЮ к
+                    // боку модели — ровно то, что видно на видео Стасяна (крупный план бедра/
+                    // кобуры при развороте). Чиним, не трогая саму формулу поворота (она верна),
+                    // а просто увеличивая горизонтальный радиус ПЕРЕД поворотом — так камера на
+                    // боковых углах не залетает внутрь модели.
+                    Vector3 basePos = _previewCameraOriginalLocalPos;
+                    Vector3 scaledLocalPos = new Vector3(
+                        basePos.x * CameraOrbitRadiusMultiplier,
+                        basePos.y,
+                        basePos.z * CameraOrbitRadiusMultiplier);
+
                     Quaternion orbit = Quaternion.AngleAxis(_cameraOrbitYawDegrees, Vector3.up);
-                    _previewCamera.transform.localPosition = orbit * _previewCameraOriginalLocalPos;
+                    _previewCamera.transform.localPosition = orbit * scaledLocalPos;
                     _previewCamera.transform.localRotation = orbit * _previewCameraOriginalLocalRot;
                 }
             }
