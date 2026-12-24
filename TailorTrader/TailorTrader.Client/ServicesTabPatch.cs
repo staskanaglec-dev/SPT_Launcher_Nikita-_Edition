@@ -216,6 +216,7 @@ public static class ServicesTabPatch
     // Шаг 2 (независимо от отката экипировки выше): переключается по ПКМ, пока не находим и не
     // прячем реальный рендерер оружия — см. комментарий у места использования.
     private static bool _weaponHiddenForMasha;
+    private static float _lastRotationDiagLogTime;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -1339,6 +1340,20 @@ public static class ServicesTabPatch
                     $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
 
                 RebuildModelAfterWeaponToggle(__instance, _weaponHiddenForMasha);
+            }
+
+            // ВРЕМЕННАЯ ДИАГНОСТИКА (вращение "ломается" только в состоянии "без оружия" по словам
+            // Стасяна, а _isOverPlayerModel у игры считается через UI hover area, не через 3D-коллайдер
+            // — значит, по идее, не должно зависеть от того, есть оружие или нет). Логируем раз в
+            // ~0.5 сек, пока зажата любая кнопка мыши: _isOverPlayerModel, CurrentYaw, какой transform
+            // у _rotator сейчас, и сам ли __instance._rotator не null — чтобы увидеть, доходит ли
+            // ввод вообще и меняется ли угол в этом состоянии.
+            if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && Time.time - _lastRotationDiagLogTime > 0.5f)
+            {
+                _lastRotationDiagLogTime = Time.time;
+                var rot = __instance._rotator;
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [вращение-диагностика] hiddenForMasha={_weaponHiddenForMasha} isOverPlayerModel={__instance._isOverPlayerModel} ЛКМ={Input.GetMouseButton(0)} ПКМ={Input.GetMouseButton(1)} rotator!=null={rot != null} CurrentYaw={(rot != null ? rot.CurrentYaw.ToString() : "n/a")} rotatorTarget={(rot != null && rot._rotator != null ? rot._rotator.GetInstanceID().ToString() : "null")} playerModelViewTransform={(__instance._playerModelView != null ? __instance._playerModelView.transform.GetInstanceID().ToString() : "null")}");
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
