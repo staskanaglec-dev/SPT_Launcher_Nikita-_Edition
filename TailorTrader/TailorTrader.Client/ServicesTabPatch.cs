@@ -144,6 +144,11 @@ public static class ServicesTabPatch
             // Тестовая текстура шлема — та же история: применяем не один раз здесь (см. выше), а
             // повторно по кадрам в Update_Postfix, пока не получится (см. _helmetTextureApplied там же).
             _helmetTextureApplied = false;
+            // "Weapon_root" (для скрытия оружия по ПКМ) — тоже свежий поиск при каждом открытии
+            // экрана, и оружие должно начинаться ВИДИМЫМ при каждом новом открытии.
+            _weaponRootSearchDone = false;
+            _weaponRootForHiding = null;
+            _weaponHiddenForMasha = false;
         }
         catch (System.Exception e)
         {
@@ -192,6 +197,54 @@ public static class ServicesTabPatch
     // Шаг 2 (независимо от отката экипировки выше): переключается по ПКМ, пока не находим и не
     // прячем реальный рендерер оружия — см. комментарий у места использования.
     private static bool _weaponHiddenForMasha;
+
+    // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
+    // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
+    // "Weapon_root" — это ОБЩЕЕ имя узла оружейного рига (не завязано на конкретную модель оружия,
+    // в отличие от родителя "..._container(Clone)", чьё имя зависит от id предмета), поэтому прячем
+    // именно его одним SetActive, а не десятки отдельных рендереров по отдельности.
+    private static Transform _weaponRootForHiding;
+    private static bool _weaponRootSearchDone;
+
+    private static bool FindWeaponRootForHiding(Transform root)
+    {
+        try
+        {
+            var all = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                var t = all[i];
+                if (t != null && t.name == "Weapon_root")
+                {
+                    _weaponRootForHiding = t;
+                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] нашёл \"Weapon_root\" — прятать/показывать буду его целиком.");
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: FindWeaponRootForHiding упал: {e}");
+            return false;
+        }
+    }
+
+    // Применяет текущее состояние _weaponHiddenForMasha к закэшированному "Weapon_root" — вызывается
+    // и сразу по нажатию ПКМ (пока кэш ещё свежий), и как только поиск выше только что нашёл его
+    // заново после пересборки модели (ShowPreview()) — чтобы состояние "спрятано" не терялось.
+    private static void ApplyWeaponHiddenState()
+    {
+        if (_weaponRootForHiding == null) return;
+        try
+        {
+            _weaponRootForHiding.gameObject.SetActive(!_weaponHiddenForMasha);
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: ApplyWeaponHiddenState упал: {e}");
+        }
+    }
 
     // Стасян попросил: на вкладках ЛЮБОГО другого торговца (не Маши) модель игрока стоит
     // по центру и перекрывает список "Верх"/"Низ" (раньше, судя по его словам, стояла сбоку).
@@ -820,12 +873,20 @@ public static class ServicesTabPatch
                     {
                         _helmetTextureApplied = true;
                     }
+                }
+            }
 
-                    // ДИАГНОСТИКА для шага 2 (спрятать оружие по ПКМ): модель к этому моменту точно
-                    // уже загружена (раз шлем нашёлся) — дампим ВСЕ рендереры, чтобы увидеть, как
-                    // называется рендерер оружия в руках (раньше дамп всегда ловил момент с 0
-                    // рендererов из-за той же гонки состояний, что чинили выше).
-                    DumpVisibleModelRenderers(playerModelViewForHelmet.transform);
+            // Шаг 2: прячем оружие по ПКМ — тот же приём (повтор по кадрам, пока не найдём "Weapon_root"
+            // в только что загруженной/пересобранной модели). Нашли — сразу применяем текущее
+            // состояние _weaponHiddenForMasha (на случай если игрок уже нажимал ПКМ раньше, пока
+            // поиск ещё шёл).
+            if (!_weaponRootSearchDone)
+            {
+                var playerModelViewForWeapon = __instance._playerModelView;
+                if (playerModelViewForWeapon != null && FindWeaponRootForHiding(playerModelViewForWeapon.transform))
+                {
+                    _weaponRootSearchDone = true;
+                    ApplyWeaponHiddenState();
                 }
             }
 
@@ -904,6 +965,10 @@ public static class ServicesTabPatch
                         // сбрасываем флаг, чтобы блок ниже (вместе с поиском шлема для прицела)
                         // переналожил её заново, как только рендереры снова появятся.
                         _helmetTextureApplied = false;
+
+                        // И закэшированный "Weapon_root" (для скрытия оружия) — тоже с ПРОШЛОЙ сборки,
+                        // ищем заново на свежей модели ниже по методу.
+                        _weaponRootSearchDone = false;
                     }
                     catch (System.Exception e)
                     {
@@ -913,12 +978,14 @@ public static class ServicesTabPatch
             }
 
             // ПКМ больше не "раздевает" (откатываем выше) — вместо этого на каждое нажатие (не
-            // удержание) переключаем видимость ТОЛЬКО оружия в руках (шаг 2, отдельный флаг).
+            // удержание) переключаем видимость ТОЛЬКО оружия в руках, пряча/показывая весь
+            // "Weapon_root" одним SetActive (см. FindWeaponRootForHiding/ApplyWeaponHiddenState).
             if (Input.GetMouseButtonDown(1) && __instance._isOverPlayerModel)
             {
                 _weaponHiddenForMasha = !_weaponHiddenForMasha;
                 Plugin.Logger.LogInfo(
-                    $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha} (следующий шаг — найти и реально спрятать сам рендерер оружия).");
+                    $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
+                ApplyWeaponHiddenState();
             }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
@@ -1037,6 +1104,15 @@ public static class ServicesTabPatch
             }
 
             RestoreHiddenForMashaIfNeeded();
+
+            // Если экран закрыли с ещё спрятанным оружием — возвращаем видимость, чтобы не унести
+            // "спрятано" на следующее открытие (хотя оно и так сбрасывается в Show_Postfix, лишним
+            // не будет — модель-то, строго говоря, та же до пересоздания).
+            if (_weaponHiddenForMasha)
+            {
+                _weaponHiddenForMasha = false;
+                ApplyWeaponHiddenState();
+            }
         }
         catch (System.Exception e)
         {
@@ -1050,6 +1126,8 @@ public static class ServicesTabPatch
             _previewFrameRect = null;
             _headerTitleText = null;
             _hiddenForMasha = null;
+            _weaponRootForHiding = null;
+            _weaponRootSearchDone = false;
         }
     }
 
