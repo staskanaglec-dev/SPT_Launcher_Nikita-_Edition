@@ -168,6 +168,9 @@ public static class ServicesTabPatch
             _savedPrimaryWeaponItem = null;
             _savedSecondaryWeaponItem = null;
             _weaponSlotsEmptied = false;
+            // Свежее открытие — сбрасываем отслеживание мыши для ручного привода вращения,
+            // чтобы первый кадр не посчитал огромную дельту от позиции курсора из прошлой сессии.
+            _lastMousePosForManualRotation = null;
         }
         catch (System.Exception e)
         {
@@ -217,12 +220,13 @@ public static class ServicesTabPatch
     // прячем реальный рендерер оружия — см. комментарий у места использования.
     internal static bool _weaponHiddenForMasha;
 
-    // РАССЛЕДОВАНИЕ вращения модели (ломается после скрытия оружия через
-    // playerModelView.Show() в обход полного TacticalClothingView.Show()) ЗАВЕРШЕНО —
-    // Стасян решил оставить как есть. Подробности и все перепробованные варианты (ручная
-    // переинициализация _rotator, повторный вызов полного Show(), ручной привод через
-    // прямой SetRotation()) — см. историю git (коммиты вокруг RotationChainProbePatch.cs,
-    // который был удалён как выполнивший свою роль диагностический код).
+    // Вращение модели ломается после скрытия оружия через playerModelView.Show() в обход
+    // полного TacticalClothingView.Show(). Предыдущие попытки чинить — см. историю git
+    // (переинициализация _rotator, повторный вызов полного Show(), ручной SetRotation()
+    // без принудительного применения transform) — см. комментарий в Update_Postfix у места
+    // использования для актуального подхода (2-я попытка: сами считаем дельту мыши И сами
+    // принудительно применяем CurrentYaw к transform каждый кадр постфиксом).
+    private static Vector3? _lastMousePosForManualRotation;
 
     // Нашли по логу (путь до receiver-меша "weapon_tochmash_sr3m_9x39_LOD0"): весь ствол со всеми
     // модами (прицел/глушитель/приклад/магазин/цевье и т.д.) висит одним поддеревом под объектом
@@ -1353,18 +1357,66 @@ public static class ServicesTabPatch
                 RebuildModelAfterWeaponToggle(__instance, _weaponHiddenForMasha);
             }
 
-            // РАССЛЕДОВАНИЕ "вращение модели ломается после скрытия оружия" ЗАВЕРШЕНО (Стасян
-            // решил: "Оставить как есть"). Итог: поза без оружия чинится надёжно
-            // (SetWeaponRemovedFromInventory + playerModelView.Show() ниже), но из-за этого же
-            // обходного пути (минуя полный ванильный TacticalClothingView.Show()) встроенное
-            // вращение мышкой (DragTrigger.OnDrag -> TacticalClothingView.OnDrag ->
-            // XCoordRotation.SetRotation) перестаёт visibly поворачивать модель НАВСЕГДА до
-            // следующего открытия экрана — подтверждено подробной диагностикой (теперь убрана
-            // отсюда, см. историю git), включая то, что ручной вызов SetRotation() со стороны
-            // нашего кода меняет CurrentYaw, но не влияет на видимую ориентацию силуэта (только
-            // на блики/освещение) — то есть реальная причина лежит внутри IL2CPP-скомпилированных
-            // тел методов (не декомпилируются через доступные здесь инструменты метаданных).
-            // Дальше не копаем — это сознательный компромисс, а не забытый баг.
+            // ВОЗВРАЩАЕМСЯ к вращению — Стасян попросил всё-таки починить, раз модель
+            // крутится ТОЛЬКО пока вообще не трогали ПКМ, а после любого переключения
+            // (даже обратно в позу "с оружием") ломается навсегда до переоткрытия экрана.
+            //
+            // НОВАЯ ЗАЦЕПКА (из предыдущего теста с ручным SetRotation()): CurrentYaw
+            // МЕНЯЛСЯ правильно (плавно, в обе стороны, видно по логам), но силуэт модели
+            // визуально не поворачивался — только блики/освещение "бежали". Значит
+            // SetRotation() сам по себе НЕ является тем, что применяет поворот к видимому
+            // трансформу — что-то ДРУГОЕ (видимо, внутри ванильного Update()/LateUpdate(),
+            // который мы и так патчим) читает CurrentYaw и применяет его к transform.rotation
+            // каждый кадр, и ИМЕННО эта часть сломана после пересборки (а не сам SetRotation()
+            // и не доставка mouse-события, которые мы уже проверили — они работают).
+            //
+            // НОВЫЙ ПЛАН: раз наш Update_Postfix — ПОСТфикс (выполняется ПОСЛЕ ванильного
+            // Update() в этом же кадре), что бы вручную ни решило "сбросить"/не применить
+            // поворот внутри ванильного кода в этом кадре — оно уже отработало ДО нас. Берём
+            // дело в свои руки целиком: сами считаем дельту мыши по сырой позиции курсора
+            // (не полагаясь на DragTrigger/OnDrag — та цепочка хоть и доставляет события,
+            // но дальше теряется), сами двигаем CurrentYaw через SetRotation(), и — вот
+            // ключевое отличие от прошлой попытки — САМИ принудительно применяем
+            // CurrentYaw к _rotator._rotator.localEulerAngles.y КАЖДЫЙ кадр (не только во
+            // время драга), ПОСЛЕ всего остального кода ванильного Update(). Если что-то
+            // и правда сбрасывает поворот где-то в теле Update()/LateUpdate(), наша запись
+            // в постфиксе должна "победить" на этот отрендеренный кадр.
+            try
+            {
+                var rotator = __instance._rotator;
+                if (rotator != null)
+                {
+                    if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && __instance._isOverPlayerModel)
+                    {
+                        Vector3 mousePos = Input.mousePosition;
+                        if (_lastMousePosForManualRotation.HasValue)
+                        {
+                            float deltaX = mousePos.x - _lastMousePosForManualRotation.Value.x;
+                            if (!Mathf.Approximately(deltaX, 0f))
+                            {
+                                float newYaw = rotator.ClampYaw(rotator.CurrentYaw + deltaX * rotator._rotationSpeed);
+                                rotator.SetRotation(newYaw);
+                            }
+                        }
+                        _lastMousePosForManualRotation = mousePos;
+                    }
+                    else
+                    {
+                        _lastMousePosForManualRotation = null;
+                    }
+
+                    var targetTransform = rotator._rotator;
+                    if (targetTransform != null)
+                    {
+                        Vector3 euler = targetTransform.localEulerAngles;
+                        targetTransform.localEulerAngles = new Vector3(euler.x, rotator.CurrentYaw, euler.z);
+                    }
+                }
+            }
+            catch (System.Exception e)
+            {
+                Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] ручной привод вращения (2-я попытка, с принудительным применением transform) упал: {e}");
+            }
 
             if (_previewCamera == null || !__instance._isOverPlayerModel)
             {
