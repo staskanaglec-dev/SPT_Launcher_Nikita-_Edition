@@ -219,9 +219,14 @@ public static class ServicesTabPatch
         "Header/Dropdown",
         "Header/ExternalObtainButton",
         "Control",
-        "Lists/UpperBody/Title",
-        "Lists/LowerBody/Title",
     };
+
+    // "Lists/UpperBody/Title" и "Lists/LowerBody/Title" (угаданные по аналогии с Header/Title)
+    // не существуют — лог подтвердил "не найден" для обоих. Вместо дальнейшего угадывания путей
+    // ищем сами подписи "Верх"/"Низ" по ТЕКСТУ среди всех TextMeshProUGUI внутри viewRoot (так же,
+    // как раньше нашли строку-кнопку списка услуг по тексту "Тактическая одежда") — надёжнее, чем
+    // гадать иерархию вслепую.
+    private static readonly string[] HideForMashaTexts = { "Верх", "Низ" };
 
     private static System.Collections.Generic.List<GameObject> _hiddenForMasha;
 
@@ -248,6 +253,27 @@ public static class ServicesTabPatch
                 t.gameObject.SetActive(false);
                 hidden.Add(t.gameObject);
                 Plugin.Logger.LogInfo($"TailorTrader PROBE: скрыт для Маши \"{path}\".");
+            }
+
+            var allTexts = viewRoot.GetComponentsInChildren<TMPro.TextMeshProUGUI>(true);
+            foreach (var tmp in allTexts)
+            {
+                if (tmp == null || tmp.text == null)
+                {
+                    continue;
+                }
+
+                foreach (var wanted in HideForMashaTexts)
+                {
+                    if (tmp.text == wanted)
+                    {
+                        tmp.gameObject.SetActive(false);
+                        hidden.Add(tmp.gameObject);
+                        Plugin.Logger.LogInfo(
+                            $"TailorTrader PROBE: скрыт для Маши подпись \"{wanted}\" (GameObject=\"{tmp.gameObject.name}\").");
+                        break;
+                    }
+                }
             }
         }
         catch (System.Exception e)
