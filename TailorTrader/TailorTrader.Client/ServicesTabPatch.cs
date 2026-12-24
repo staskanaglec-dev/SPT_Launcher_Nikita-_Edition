@@ -1432,6 +1432,18 @@ public static class ServicesTabPatch
             // а не инкрементально, чтобы не накапливалась ошибка.
             try
             {
+                // ДИАГНОСТИКА (временно): угол "застрял" на 1.5° и не рос 10+ секунд теста, хотя
+                // Стасян явно тянул мышь — проверяем, не перестаёт ли условие (кнопка мыши И
+                // isOverPlayerModel) выполняться почти сразу (например, isOverPlayerModel
+                // становится false, как только начинается драг — классическая проблема Unity UI,
+                // когда во время активного драга курсор "перехватывается" другим элементом и
+                // hover-статус других объектов не обновляется).
+                if (Time.realtimeSinceStartup - _lastCameraOrbitDiagLogTime > 0.5f)
+                {
+                    _lastCameraOrbitDiagLogTime = Time.realtimeSinceStartup;
+                    Plugin.Logger.LogInfo($"TailorTrader PROBE: [орбита] состояние ввода: ЛКМ={Input.GetMouseButton(0)}, ПКМ={Input.GetMouseButton(1)}, isOverPlayerModel={__instance._isOverPlayerModel}, mousePos={Input.mousePosition}, yaw={_cameraOrbitYawDegrees:F1}");
+                }
+
                 if ((Input.GetMouseButton(0) || Input.GetMouseButton(1)) && __instance._isOverPlayerModel)
                 {
                     Vector3 mousePos = Input.mousePosition;
@@ -1454,20 +1466,6 @@ public static class ServicesTabPatch
 
                 if (_previewCamera != null && !Mathf.Approximately(_cameraOrbitYawDegrees, 0f))
                 {
-                    // ДИАГНОСТИКА (временно): проверяем, не сбрасывает ли что-то ещё localPosition
-                    // камеры МЕЖДУ нашими кадрами (например отдельный скрипт камеры в LateUpdate,
-                    // который выполняется ПОСЛЕ нашего Harmony-постфикса на Update()). Если
-                    // "ДО нашей записи" из кадра в кадр всегда близко к исходным (0.00,-0.20,0.49),
-                    // а не к тому, что мы поставили кадром раньше — значит кто-то сбрасывает её
-                    // раньше следующего нашего кадра, и чинить нужно другим хуком (LateUpdate/
-                    // OnPreCull на самой камере), а не Update() у TacticalClothingView.
-                    if (Time.realtimeSinceStartup - _lastCameraOrbitDiagLogTime > 0.5f)
-                    {
-                        _lastCameraOrbitDiagLogTime = Time.realtimeSinceStartup;
-                        Vector3 curPos = _previewCamera.transform.localPosition;
-                        Plugin.Logger.LogInfo($"TailorTrader PROBE: [орбита] ДО записи в этом кадре localPos=({curPos.x:F2}, {curPos.y:F2}, {curPos.z:F2}), yaw={_cameraOrbitYawDegrees:F1}, оригинал=({_previewCameraOriginalLocalPos.x:F2}, {_previewCameraOriginalLocalPos.y:F2}, {_previewCameraOriginalLocalPos.z:F2})");
-                    }
-
                     // Лог (BepInEx/LogOutput.log) подтвердил: localPos=(0.00, -0.20, 0.49) —
                     // камера сидит СТРОГО на оси Z родителя (X=0), т.е. горизонтальный радиус
                     // орбиты = |Z| = 0.49. Сам поворот оказался МАТЕМАТИЧЕСКИ ПРАВИЛЬНЫМ (это
