@@ -1015,13 +1015,18 @@ public static class ServicesTabPatch
             // в только что загруженной/пересобранной модели). Нашли — сразу применяем текущее
             // состояние _weaponHiddenForMasha (на случай если игрок уже нажимал ПКМ раньше, пока
             // поиск ещё шёл).
+            // ВРЕМЕННО ОТКЛЮЧЕНО: этот блок раньше САМ прятал рендерер через ApplyWeaponHiddenState()
+            // (старый, уже не нужный приём) — и именно это дублирование маскировало чистый результат
+            // новой попытки через _hiddenFromSelf (лог подтвердил: оба механизма срабатывали разом
+            // на одном и том же нажатии ПКМ). Оставляем только поиск/лог кандидатов "Weapon_root" —
+            // для диагностики, БЕЗ вызова SetActive — чтобы честно проверить, меняет ли сам по себе
+            // _hiddenFromSelf+ShowPreview() хоть что-то в видимости/позе.
             if (!_weaponRootSearchDone)
             {
                 var playerModelViewForWeapon = __instance._playerModelView;
                 if (playerModelViewForWeapon != null && FindWeaponRootForHiding(playerModelViewForWeapon.transform))
                 {
                     _weaponRootSearchDone = true;
-                    ApplyWeaponHiddenState();
                 }
             }
 
@@ -1272,7 +1277,8 @@ public static class ServicesTabPatch
             {
                 _weaponHiddenForMasha = false;
                 SetWeaponHiddenFromSelf(false);
-                ApplyWeaponHiddenState();
+                // ApplyWeaponHiddenState() убран отсюда — старый SetActive-приём больше не
+                // применяется активно (см. комментарий в Update_Postfix), восстанавливать нечего.
             }
         }
         catch (System.Exception e)
