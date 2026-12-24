@@ -97,6 +97,12 @@ public static class ServicesTabPatch
 
             Plugin.Logger.LogInfo("TailorTrader PROBE: Show_Postfix для Маши — перерисовываем 3D-модель реальным профилем игрока");
 
+            // Запоминаем именно ЭТОТ inventoryController — он нужен позже (RMB-обработчик и
+            // Close_Postfix) для SetWeaponRemovedFromInventory, а своего способа достать его из
+            // __instance в любой момент у нас нет (приватное поле _inventoryController есть, но
+            // раз он и так уже передаётся сюда параметром — проще один раз закэшировать).
+            _inventoryControllerForWeapon = inventoryController;
+
             // PlayerModelView.Show(...) асинхронный (грузит бандлы и строит модель не мгновенно) —
             // дожидаемся реального завершения, прежде чем лезть в рендереры, иначе их ещё не будет.
             // ПОСЛЕДНИЙ параметр — animateWeapon. Был false — из-за этого PlayerModelView.ModelPlayerPoser
@@ -155,6 +161,11 @@ public static class ServicesTabPatch
             _weaponRootForHiding = null;
             _weaponRootCandidateCount = 0;
             _weaponHiddenForMasha = false;
+            // Свежее открытие экрана — оружие ещё никуда не убиралось в эту сессию (на всякий
+            // случай сбрасываем, хотя Close_Postfix и так должен был это сделать на выходе).
+            _savedPrimaryWeaponItem = null;
+            _savedSecondaryWeaponItem = null;
+            _weaponSlotsEmptied = false;
         }
         catch (System.Exception e)
         {
@@ -336,6 +347,12 @@ public static class ServicesTabPatch
     // модели — реальный предмет в инвентаре не трогаем вообще, только видимость для построителя.
     // ВАЖНО: поле статическое (общее на все инстансы) — обязательно восстанавливаем при закрытии
     // экрана (см. Close_Postfix), чтобы не оставить оружие скрытым где-то ещё в игре.
+    // ПРОВЕРЕНО И ОПРОВЕРГНУТО (2026-12-24, скриншот Стасяна после чистого теста без старого
+    // SetActive-дублирования): _hiddenFromSelf НИКАК не влияет на построение превью-модели в этом
+    // экране — оружие остаётся видимым, как ни в чём не бывало. Судя по всему, это поле читается
+    // где-то в другом месте (например, в рендере от первого лица в рейде), а не в PlayerModelView.Show().
+    // Оставляем метод как есть (вдруг пригодится), но БОЛЬШЕ НЕ ВЫЗЫВАЕМ его в рабочей логике —
+    // см. SetWeaponRemovedFromInventory ниже, настоящее решение.
     private static void SetWeaponHiddenFromSelf(bool hidden)
     {
         try
@@ -378,6 +395,118 @@ public static class ServicesTabPatch
         catch (System.Exception e)
         {
             Plugin.Logger.LogError($"TailorTrader PROBE: SetWeaponHiddenFromSelf({hidden}) упал: {e}");
+        }
+    }
+
+    // НАСТОЯЩЕЕ решение (после того как _hiddenFromSelf оказался пустышкой для этого экрана):
+    // найдено через metadump (CompoundItem.get_Slots() / EFT.InventoryLogic.Inventory.get_Equipment()
+    // / EFT.InventoryLogic.Slot.ChangeContainedItemDirectly(Item)) — у Inventory.Equipment (сам он
+    // тоже CompoundItem) есть реальные Slot-ы оружейных слотов ("FirstPrimaryWeapon"/
+    // "SecondPrimaryWeapon" — те же строки, что и в EquipmentSlot enum). Slot.ChangeContainedItemDirectly
+    // МЕНЯЕТ СОДЕРЖИМОЕ САМОГО СЛОТА напрямую (не через обычный Add/RemoveItem с валидацией), но сам
+    // Item никуда не девается — только ссылка в слоте временно убирается. Запоминаем реальный Item,
+    // ставим слот в null (ПЕРЕД ShowPreview()), а при возврате кладём ТОТ ЖЕ Item обратно в ТОТ ЖЕ
+    // слот тем же методом. ВАЖНО (риск, который Стасян принял сознательно): это настоящие данные
+    // инвентаря профиля, не просто визуальный флаг — поэтому обязательно восстанавливаем ПРИ ЛЮБОМ
+    // закрытии экрана (см. Close_Postfix), и стараемся не оставлять слоты пустыми дольше, чем нужно
+    // для одного ShowPreview().
+    private static InventoryController _inventoryControllerForWeapon;
+    private static Item _savedPrimaryWeaponItem;
+    private static Item _savedSecondaryWeaponItem;
+    private static bool _weaponSlotsEmptied;
+
+    private static Slot FindEquipmentSlotByName(InventoryController inventoryController, string slotName)
+    {
+        try
+        {
+            var equipment = inventoryController?.Inventory?.Equipment;
+            if (equipment == null)
+            {
+                return null;
+            }
+
+            foreach (var slot in equipment.Slots)
+            {
+                if (slot != null && slot.ID == slotName)
+                {
+                    return slot;
+                }
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: [оружие] FindEquipmentSlotByName(\"{slotName}\") упал: {e}");
+        }
+
+        return null;
+    }
+
+    private static void SetWeaponRemovedFromInventory(bool hidden)
+    {
+        try
+        {
+            if (_inventoryControllerForWeapon == null)
+            {
+                Plugin.Logger.LogWarning("TailorTrader PROBE: [оружие] SetWeaponRemovedFromInventory — _inventoryControllerForWeapon == null, нечего менять.");
+                return;
+            }
+
+            if (hidden)
+            {
+                if (_weaponSlotsEmptied)
+                {
+                    return; // уже убрано — не трогаем повторно (например, двойной вызов за один кадр)
+                }
+
+                var primarySlot = FindEquipmentSlotByName(_inventoryControllerForWeapon, "FirstPrimaryWeapon");
+                var secondarySlot = FindEquipmentSlotByName(_inventoryControllerForWeapon, "SecondPrimaryWeapon");
+
+                _savedPrimaryWeaponItem = primarySlot?.ContainedItem;
+                _savedSecondaryWeaponItem = secondarySlot?.ContainedItem;
+
+                if (_savedPrimaryWeaponItem != null)
+                {
+                    primarySlot.ChangeContainedItemDirectly(null);
+                }
+
+                if (_savedSecondaryWeaponItem != null)
+                {
+                    secondarySlot.ChangeContainedItemDirectly(null);
+                }
+
+                _weaponSlotsEmptied = true;
+                Plugin.Logger.LogInfo(
+                    $"TailorTrader PROBE: [оружие] убрал предмет из слотов напрямую (без удаления из инвентаря): primary={(_savedPrimaryWeaponItem != null ? "найден" : "пусто")}, secondary={(_savedSecondaryWeaponItem != null ? "найден" : "пусто")}.");
+            }
+            else
+            {
+                if (!_weaponSlotsEmptied)
+                {
+                    return; // нечего восстанавливать
+                }
+
+                var primarySlot = FindEquipmentSlotByName(_inventoryControllerForWeapon, "FirstPrimaryWeapon");
+                var secondarySlot = FindEquipmentSlotByName(_inventoryControllerForWeapon, "SecondPrimaryWeapon");
+
+                if (_savedPrimaryWeaponItem != null && primarySlot != null)
+                {
+                    primarySlot.ChangeContainedItemDirectly(_savedPrimaryWeaponItem);
+                }
+
+                if (_savedSecondaryWeaponItem != null && secondarySlot != null)
+                {
+                    secondarySlot.ChangeContainedItemDirectly(_savedSecondaryWeaponItem);
+                }
+
+                Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] вернул предмет(ы) обратно в слот(ы).");
+                _savedPrimaryWeaponItem = null;
+                _savedSecondaryWeaponItem = null;
+                _weaponSlotsEmptied = false;
+            }
+        }
+        catch (System.Exception e)
+        {
+            Plugin.Logger.LogError($"TailorTrader PROBE: SetWeaponRemovedFromInventory({hidden}) упал: {e}");
         }
     }
 
@@ -1132,11 +1261,11 @@ public static class ServicesTabPatch
                 Plugin.Logger.LogInfo(
                     $"TailorTrader PROBE: [оружие] ПКМ по модели Маши — переключаю видимость оружия: hidden={_weaponHiddenForMasha}.");
 
-                SetWeaponHiddenFromSelf(_weaponHiddenForMasha);
+                SetWeaponRemovedFromInventory(_weaponHiddenForMasha);
                 try
                 {
                     __instance.ShowPreview();
-                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] ShowPreview() вызван после смены _hiddenFromSelf — модель должна пересобраться без/с оружием.");
+                    Plugin.Logger.LogInfo("TailorTrader PROBE: [оружие] ShowPreview() вызван после прямого изменения слота инвентаря — модель должна пересобраться без/с оружием.");
 
                     // Модель пересобрана — старые кэши (шлем для прицела, текстура шлема, Weapon_root)
                     // теперь смотрят на уничтоженные объекты, ищем заново (как и в откате экипировки
@@ -1273,13 +1402,16 @@ public static class ServicesTabPatch
             // экран Маши) — если закрыть экран с ещё "спрятанным" оружием и не откатить, оружие
             // рискует остаться невидимым/в неверной позе ГДЕ УГОДНО ЕЩЁ в игре. Восстанавливаем
             // обязательно при каждом закрытии экрана, независимо ни от чего.
-            if (_weaponHiddenForMasha)
+            // КРИТИЧНО (ещё важнее, чем было с _hiddenFromSelf): теперь это НАСТОЯЩИЙ предмет в
+            // слоте настоящего инвентаря игрока — если закрыть экран, не вернув его, игрок рискует
+            // увидеть себя безоружным (или получить рассинхрон с сервером) где угодно ещё в игре.
+            // Проверяем ИМЕННО _weaponSlotsEmptied (не _weaponHiddenForMasha) — это prямой маркер
+            // того, что слот реально сейчас пуст и есть что возвращать.
+            if (_weaponSlotsEmptied)
             {
-                _weaponHiddenForMasha = false;
-                SetWeaponHiddenFromSelf(false);
-                // ApplyWeaponHiddenState() убран отсюда — старый SetActive-приём больше не
-                // применяется активно (см. комментарий в Update_Postfix), восстанавливать нечего.
+                SetWeaponRemovedFromInventory(false);
             }
+            _weaponHiddenForMasha = false;
         }
         catch (System.Exception e)
         {
@@ -1296,6 +1428,10 @@ public static class ServicesTabPatch
             _weaponRootForHiding = null;
             _weaponRootSearchDone = false;
             _weaponRootCandidateCount = 0;
+            // Чистим кэш inventoryController ТОЛЬКО тут, в finally, ПОСЛЕ попытки восстановления
+            // выше — иначе SetWeaponRemovedFromInventory(false) не найдёт слоты, если что-то
+            // пошло не так до этого момента.
+            _inventoryControllerForWeapon = null;
         }
     }
 
