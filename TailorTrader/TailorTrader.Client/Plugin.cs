@@ -106,6 +106,30 @@ public class Plugin : BasePlugin
             AccessTools.Method(typeof(EFT.UI.TacticalClothingView), nameof(EFT.UI.TacticalClothingView.Close)),
             new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.Close_Postfix)));
 
+        // Расследование "ПКМ прячет экипировку" (см. комментарии в ServicesTabPatch.cs) — ВАЖНО:
+        // как и все патчи выше, [HarmonyPatch]-атрибуты на методах ServicesTabPatch сами по себе
+        // НИЧЕГО не делают (PatchAll() тут не используется, см. комментарий выше) — без явной
+        // регистрации через SafePatch() ниже они просто не применяются, даже если код собрался
+        // без ошибок. Этот самый факт и объяснил, почему прошлая попытка (set__fullyEquipped)
+        // не сработала — метод был красиво помечен атрибутом, но никогда не патчился по-настоящему.
+        SafePatch(
+            "TacticalClothingView.set__fullyEquipped",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), "set__fullyEquipped"),
+            null,
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.SetFullyEquipped_Prefix)));
+
+        SafePatch(
+            "TacticalClothingView._Show_b__42_0",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), "_Show_b__42_0"),
+            null,
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ShowLambda0_Prefix)));
+
+        SafePatch(
+            "TacticalClothingView._Show_b__42_1",
+            AccessTools.Method(typeof(EFT.UI.TacticalClothingView), "_Show_b__42_1"),
+            null,
+            new HarmonyMethod(typeof(ServicesTabPatch), nameof(ServicesTabPatch.ShowLambda1_Prefix)));
+
         // ВАЖНО: переключение между торговцами ВНУТРИ уже открытого экрана "Тактическая одежда"
         // не вызывает ни Show(), ни Close() повторно — подтверждено логами (откат в Update()
         // срабатывал слишком поздно/не срабатывал вовсе). Судя по дампу методов, именно
