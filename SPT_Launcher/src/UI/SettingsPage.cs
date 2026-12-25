@@ -572,8 +572,34 @@ public static class SettingsPage
                 },
             });
 
-        var root = new StackPanel { Spacing = 14, Children = { Ui.Title(Loc.T("navSettings")), game, serverView, iface, bg, sounds, fx, window, fps, season } };
-        root.Children.Add(trouble);
+        // ---- сервисный режим (расположение/размер/картинки/звуки элементов, скрыто за паролем) ----
+        // EN: ---- service mode (position/size/images/sounds of elements, hidden behind a password) ----
+        var svc = Section(Loc.T("setServiceMode"),
+            Ui.Txt(Loc.T("svcHint"), 13, Ui.Muted, wrap: true),
+            Ui.Btn(Loc.T("svcOpen"), () => _ = w.ServiceMode.RequestToggleAsync()));
+
+        // ---- порядок разделов: в обычном режиме — как встроено по умолчанию; в Сервисном режиме у
+        // каждого раздела появляется жёлтая ручка ⠿ сверху — её можно тащить мышью вверх/вниз, чтобы
+        // переставить разделы местами (например поднять «Диагностику» или «Сервисный режим» выше в
+        // списке) — новый порядок запоминается и используется и в обычном режиме тоже. ----
+        // EN: ---- section order: in normal mode — the built-in default order; in Service Mode each
+        // section gets a yellow ⠿ grip on top — drag it up/down with the mouse to reorder the sections
+        // (e.g. move "Diagnostics" or "Service Mode" higher up the list) — the new order is remembered
+        // and used in normal mode too. ----
+        var sectionMap = new Dictionary<string, Control>
+        {
+            ["game"] = game, ["serverView"] = serverView, ["iface"] = iface, ["bg"] = bg,
+            ["sounds"] = sounds, ["fx"] = fx, ["window"] = window, ["fps"] = fps,
+            ["season"] = season, ["trouble"] = trouble, ["svc"] = svc,
+        };
+        var defaultOrder = new[] { "game", "serverView", "iface", "bg", "sounds", "fx", "window", "fps", "season", "trouble", "svc" };
+        var order = LayoutService.I.GetSectionOrder("settings", defaultOrder);
+
+        var root = new StackPanel { Spacing = 14 };
+        root.Children.Add(Ui.Title(Loc.T("navSettings")));
+        foreach (var key in order)
+            if (sectionMap.TryGetValue(key, out var sec))
+                root.Children.Add(Reorderable(w, key, sec));
         // окошко-предпросмотр счётчика FPS (см. fpsPreviewToggle выше) нужно только пока открыта эта
         // страница — уходя со страницы настроек, закрываем его само, не дожидаясь, пока пользователь
         // вспомнит выключить тумблер вручную.
@@ -585,6 +611,98 @@ public static class SettingsPage
     }
 
     static Control Wrap(Control c) { c.Margin = new Thickness(0, 0, 8, 8); return c; }
+
+    // ---------- Сервисный режим: перетаскивание разделов настроек ----------
+    // EN: ---------- Service Mode: dragging the settings sections ----------
+    /// <summary>Вне Сервисного режима возвращает раздел как есть. В Сервисном режиме оборачивает его в
+    /// жёлтую ручку ⠿ сверху — её можно тащить мышью вверх/вниз, чтобы поменять раздел местами с
+    /// соседним; порядок сохраняется через LayoutService.SetSectionOrder.</summary>
+    /// <remarks>EN: Outside Service Mode, returns the section as-is. In Service Mode, wraps it with a
+    /// yellow ⠿ grip on top — drag it up/down with the mouse to swap the section with its neighbor; the
+    /// order is persisted via LayoutService.SetSectionOrder.</remarks>
+    static Control Reorderable(MainWindow w, string key, Control section)
+    {
+        if (!w.ServiceMode.Active) return section;
+
+        var grip = new Border
+        {
+            Height = 22, Background = Ui.B("#ffb020"), CornerRadius = new CornerRadius(4, 4, 0, 0),
+            Cursor = new Cursor(StandardCursorType.SizeNorthSouth),
+            Child = new TextBlock { Text = "⠿ " + Loc.T("svcDragHint"), FontSize = 11, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        };
+        var wrap = new StackPanel { Spacing = 0, Tag = key, Children = { grip, section } };
+        // жёлтая ручка сдвигает сам раздел визуально (RenderTransform) сразу при перетаскивании —
+        // без этого пользователь не видит никакой реакции, пока палец/курсор не пройдёт половину
+        // соседнего раздела, и кажется, что перетаскивание вообще не работает.
+        // EN: the yellow grip visually moves the section right away (RenderTransform) while dragging —
+        // without this the user sees no feedback at all until the cursor crosses half of the
+        // neighboring section, and dragging looks completely broken.
+        var translate = new TranslateTransform();
+        wrap.RenderTransform = translate;
+
+        Point? dragStart = null;
+        StackPanel? root = null;
+        grip.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(grip).Properties.IsLeftButtonPressed) return;
+            root = wrap.Parent as StackPanel;
+            if (root == null) return;
+            e.Handled = true;
+            dragStart = e.GetPosition(root);
+            wrap.ZIndex = 100;
+            e.Pointer.Capture(grip);
+        };
+        grip.PointerMoved += (_, e) =>
+        {
+            if (dragStart == null || root == null) return;
+            var p = e.GetPosition(root);
+            var dy = p.Y - dragStart.Value.Y;
+            translate.Y = dy;
+
+            var myIndex = root.Children.IndexOf(wrap);
+            if (myIndex < 0) return;
+            if (dy < 0 && myIndex > 0 && root.Children[myIndex - 1].Tag is string)
+            {
+                var prev = root.Children[myIndex - 1];
+                if (dy < -(prev.Bounds.Height + wrap.Bounds.Height) / 2)
+                {
+                    root.Children.Move(myIndex, myIndex - 1);
+                    SaveSectionOrder(root);
+                    // якорь переносим на текущую позицию курсора — иначе для каждой следующей
+                    // перестановки порог считался бы от самой первой точки нажатия
+                    // EN: move the anchor to the current cursor position — otherwise every next swap's
+                    // threshold would still be measured from the very first press point
+                    dragStart = p;
+                    translate.Y = 0;
+                }
+            }
+            else if (dy > 0 && myIndex < root.Children.Count - 1 && root.Children[myIndex + 1].Tag is string)
+            {
+                var next = root.Children[myIndex + 1];
+                if (dy > (next.Bounds.Height + wrap.Bounds.Height) / 2)
+                {
+                    root.Children.Move(myIndex, myIndex + 1);
+                    SaveSectionOrder(root);
+                    dragStart = p;
+                    translate.Y = 0;
+                }
+            }
+        };
+        grip.PointerReleased += (_, e) =>
+        {
+            dragStart = null;
+            translate.Y = 0;
+            wrap.ZIndex = 0;
+            e.Pointer.Capture(null);
+        };
+        return wrap;
+    }
+
+    static void SaveSectionOrder(StackPanel root)
+    {
+        var order = root.Children.Select(c => c.Tag as string).Where(k => k != null).Select(k => k!).ToList();
+        LayoutService.I.SetSectionOrder("settings", order);
+    }
 
     static Control Section(string title, params Control[] items)
     {

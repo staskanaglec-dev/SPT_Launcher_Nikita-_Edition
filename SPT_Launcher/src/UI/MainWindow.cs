@@ -189,12 +189,19 @@ public sealed class MainWindow : Window
     // EN: uses the buttons already registered in Network (see NetworkOverlay.Anchors) — a separate
     // registration of buttons for this layer isn't needed, see ButtonFxOverlay.
     public ButtonFxOverlay ButtonFx { get; }
+    /// <summary>Сервисный режим: визуальный редактор расположения/размера/файлов элементов интерфейса,
+    /// см. ServiceModeOverlay. Скрыт и не перехватывает мышь, пока не включён через Настройки.</summary>
+    /// <remarks>EN: Service Mode: the visual editor for positioning/sizing/replacing UI element files, see
+    /// ServiceModeOverlay. Hidden and doesn't intercept the mouse until enabled from Settings.</remarks>
+    public ServiceModeOverlay ServiceMode { get; }
+    Border? _logoBox;
     public bool RealExit;
     public TrayService? Tray;
 
     public MainWindow()
     {
         ButtonFx = new ButtonFxOverlay(() => Network.Anchors);
+        ServiceMode = new ServiceModeOverlay(this);
         Title = "SPT Launcher";
         Background = Ui.Bg;
         FontFamily = new FontFamily("Bahnschrift, Segoe UI, Arial");
@@ -235,6 +242,8 @@ public sealed class MainWindow : Window
         logoBox.PointerExited += (_, _) => { SetLogoRest(); logo.Opacity = 0.92; };
         logoBox.PointerPressed += OnDragPressed;
         Bio.Register(logoBox);
+        _logoBox = logoBox;
+        LayoutService.I.Register("sidebar.logo", logoBox, AppTheme.Cur.LogoResource);
         var sideTop = new StackPanel { Children = { logoBox, _divider, _sideRows } };
         _sidePad.Child = sideTop;
         var side = new Grid { Children = { _sidePad, _sideBottom } };
@@ -292,13 +301,19 @@ public sealed class MainWindow : Window
         // EN: wave/glitch/lightning on buttons — enabled in Settings → Effects
         host.Children.Add(_toast);
         host.Children.Add(_busy);
+        host.Children.Add(ServiceMode); // самый верхний слой — рисуется и ловит мышь поверх всего остального
+        // EN: the topmost layer — drawn and catches mouse input over everything else
         Content = host;
         Smoke.Register(_bdSmokeHotspot);
+
+        LayoutService.I.Register("header.user", _userBox);
+        LayoutService.I.Register("window.buttons", _winButtons);
+        LayoutService.I.Register("sidebar.divider", _divider);
 
         ApplyThemeColors();
         ApplyBackground();
         BuildNav();
-        _st.Changed += () => Dispatcher.UIThread.Post(() => { BuildNav(); Tray?.Rebuild(); });
+        _st.Changed += () => Dispatcher.UIThread.Post(() => { BuildNav(); Tray?.Rebuild(); ServiceMode.Refresh(); });
         _userBox.Background = Brushes.Transparent;
         _userBox.Cursor = new Cursor(StandardCursorType.Hand);
         _userBox.PointerEntered += (_, _) => Sfx.Hover();
@@ -443,6 +458,15 @@ public sealed class MainWindow : Window
         _busy.Child = busy;
         _winButtons.Child = WindowButtons();
         if (_logoImg != null) { _logoImg.Source = Assets.Get(t.LogoResource) ?? Assets.Logo; _logoImg.Width = t.LogoWidth; }
+        // Сервисный режим: логотип — единственная строго определённая подменяемая картинка у этого
+        // элемента (иконки сайдбара/аватара зависят от темы и состояния наведения, см. SideRow/SideBadge,
+        // и в первой версии Сервисного режима не подменяются) — перепривязываем имя файла при каждой
+        // смене темы, чтобы подмена всегда шла строго под картинку текущей темы, а не чужой.
+        // EN: Service Mode: the logo is the one strictly well-defined replaceable image for this element
+        // (the sidebar/avatar icons depend on the theme and hover state, see SideRow/SideBadge, and aren't
+        // replaceable in Service Mode's first version) — we rebind the file name on every theme change, so a
+        // replacement always targets the current theme's own image, never another theme's.
+        if (_logoBox != null) LayoutService.I.Register("sidebar.logo", _logoBox, t.LogoResource);
         // глобальный выключатель (Настройки → Эффекты → «Отключить все эффекты») гасит все эти слои
         // разом, во всех темах — личные настройки FxWave/FxGlitch/FxLightning/HoverStyle при этом не
         // трогаются и сбрасываются (см. Settings.EffectsAllOff), просто подавляются, пока флажок включён
@@ -618,7 +642,15 @@ public sealed class MainWindow : Window
 
     // ---------- навигация ----------
     // EN: ---------- navigation ----------
-    public void Navigate(Func<Control> f) { _page = f; _content.Content = f(); BuildNav(); UpdateSmokeHotspot(); }
+    public void Navigate(Func<Control> f)
+    {
+        _page = f; _content.Content = f(); BuildNav(); UpdateSmokeHotspot();
+        // BuildNav() пересоздаёт строки меню/вкладки заново (новые Border/Grid) — если включён
+        // Сервисный режим, его ручки у старых (уже выброшенных) элементов надо перестроить на новые.
+        // EN: BuildNav() recreates the menu rows/tabs from scratch (new Border/Grid instances) — if
+        // Service Mode is on, its handles for the old (now discarded) elements need to be rebuilt onto the new ones.
+        ServiceMode.Refresh();
+    }
     public void ShowServers() { _tab = "servers"; Navigate(() => ServersPage.Build(this)); }
     public void ShowProfiles() { _tab = "profiles"; Navigate(() => _st.Connected ? ProfilesPage.Build(this) : ServersPage.Build(this)); }
     public void ShowProfile() { _tab = "player"; Navigate(() => ProfilePage.Build(this)); }
@@ -789,7 +821,7 @@ public sealed class MainWindow : Window
                 : Brushes.Transparent,
             Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
         };
-        if (enabled) { Network.Register(key, row, text); Bio.Register(row); } else Network.Unregister(key);
+        if (enabled) { Network.Register(key, row, text); Bio.Register(row); LayoutService.I.Register("nav." + key, row); } else Network.Unregister(key);
         if (enabled && AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(row, () => AppTheme.Cur.Glow);
         if (enabled)
         {
@@ -844,7 +876,7 @@ public sealed class MainWindow : Window
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { badge, label } },
             Cursor = enabled ? new Cursor(StandardCursorType.Hand) : Cursor.Default,
         };
-        if (enabled) { Network.Register(key, row, text); Bio.Register(row); } else Network.Unregister(key);
+        if (enabled) { Network.Register(key, row, text); Bio.Register(row); LayoutService.I.Register("nav." + key, row); } else Network.Unregister(key);
         if (enabled && t.GlowAllButtons) HoverGlow.Attach(badge, () => t.Glow);
         if (enabled)
         {
@@ -929,6 +961,7 @@ public sealed class MainWindow : Window
         if (AppTheme.Cur.GlowAllButtons) HoverGlow.Attach(cell, () => AppTheme.Cur.Glow);
         Network.Register(key, cell, text);
         Bio.Register(cell);
+        LayoutService.I.Register("tab." + key, cell);
         Grid.SetColumn(cell, col);
         _tabs.Children.Add(cell);
     }
@@ -1023,7 +1056,7 @@ public sealed class MainWindow : Window
             var id = _st.Active.ProfileId;
             _st.Active = await _st.Api.ProfileAsync(_st.Active.Username) ?? _st.Active;
             if (string.IsNullOrWhiteSpace(_st.Active.ProfileId)) _st.Active.ProfileId = id;
-            if (_tab == "player") ShowProfile(); else { BuildNav(); Tray?.Rebuild(); }
+            if (_tab == "player") ShowProfile(); else { BuildNav(); Tray?.Rebuild(); ServiceMode.Refresh(); }
         }
         catch (Exception ex) { await Dialogs.Error(this, ex.Message); }
     }
@@ -1108,6 +1141,17 @@ public sealed class MainWindow : Window
     {
         BuildNav();
         Tray?.Rebuild();
+        Navigate(_page);
+    }
+
+    /// <summary>Перерисовывает тему/навигацию/текущую страницу — вызывается Сервисным режимом сразу
+    /// после подмены картинки/звука, чтобы новый файл стало видно/слышно без перезапуска лаунчера.</summary>
+    /// <remarks>EN: Redraws the theme/navigation/current page — called by Service Mode right after an
+    /// image/sound is replaced, so the new file is visible/audible without restarting the launcher.</remarks>
+    public void RefreshUi()
+    {
+        ApplyThemeColors();
+        BuildNav();
         Navigate(_page);
     }
 

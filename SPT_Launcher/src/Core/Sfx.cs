@@ -122,7 +122,12 @@ public static class Sfx
         c.Loaded = true;
         try
         {
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(c.Resource);
+            // Сервисный режим: файл с тем же именем в service_mode_overrides подменяет встроенный
+            // звук (см. AssetOverrides) — проверяем его первым.
+            // EN: Service Mode: a file with the same name in service_mode_overrides overrides the
+            // embedded sound (see AssetOverrides) — checked first.
+            var over = AssetOverrides.Open(c.Resource);
+            using var s = over ?? Assembly.GetExecutingAssembly().GetManifestResourceStream(c.Resource);
             if (s == null) return;
             using var ms = new MemoryStream();
             s.CopyTo(ms);
@@ -149,5 +154,35 @@ public static class Sfx
             // EN: not PCM16 — don't play it, to avoid noise
         }
         catch (Exception ex) { Log.Error("Sfx load " + c.Resource, ex); }
+    }
+
+    // ---------- Сервисный режим: подмена звуков ----------
+    // EN: ---------- Service Mode: replacing sounds ----------
+    /// <summary>16 байт блока fmt текущего (встроенного или уже подменённого) звука по имени ресурса —
+    /// используется для проверки, что новый WAV-файл строго того же формата (частота/каналы/разрядность).</summary>
+    /// <remarks>EN: The 16 bytes of the fmt chunk of the current (embedded or already replaced) sound, by
+    /// resource name — used to check that a new WAV file strictly matches the format (sample
+    /// rate/channels/bit depth).</remarks>
+    public static byte[]? GetFmtBytes(string resourceName)
+    {
+        var c = resourceName == Start.Resource ? Start : resourceName == Hov.Resource ? Hov : null;
+        if (c == null) return null;
+        if (!c.Loaded) Load(c);
+        return c.Fmt;
+    }
+
+    /// <summary>Сбрасывает закэшированные в памяти звуки, чтобы следующее воспроизведение перечитало
+    /// файл с диска — используется Сервисным режимом сразу после подмены/сброса звука.</summary>
+    /// <remarks>EN: Clears the in-memory cached sounds so the next playback re-reads the file from disk —
+    /// used by Service Mode right after a sound is replaced/reset.</remarks>
+    public static void InvalidateCache()
+    {
+        lock (Gate)
+        {
+            foreach (var c in new[] { Start, Hov })
+            {
+                c.Loaded = false; c.Fmt = null; c.Pcm = null; c.LastVolume = -1; c.Current = IntPtr.Zero;
+            }
+        }
     }
 }

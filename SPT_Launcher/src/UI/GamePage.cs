@@ -103,6 +103,7 @@ public static class GamePage
             {
                 var title = new Image { Source = Assets.Get(t.TitleImage), Width = titleW, Height = titleH, Stretch = Stretch.Uniform, IsHitTestVisible = false };
                 Put(c, title, TitleX, TitleY);
+                LayoutService.I.Register("game.title", title, t.TitleImage);
             }
             b1 = Banner(t.Banner1, eftW, eftH, () => GameService.OpenUrl("https://www.escapefromtarkov.com"));
             b2 = Banner(t.Banner2, sqW, sqW, () => GameService.OpenUrl("https://sp-mod.com"));
@@ -120,6 +121,15 @@ public static class GamePage
         w.Bio.Register(b1); w.Bio.Register(b2); w.Bio.Register(b3);
         w.Network.Register("b2", b2, "SP-MOD");
         w.Network.Register("b3", b3, Loc.T("navProfiles"));
+        // Сервисный режим: баннеры — на странице «Игра» (та, что с кнопкой «Играть»), а НЕ в разделе
+        // «Игра» на странице «Настройки» (там только путь/версия сборки) — это две разные страницы с
+        // похожими названиями.
+        // EN: Service Mode: the banners live on the "Game" page (the one with the "Play" button), NOT
+        // on the "Game" section of the "Settings" page (that one only has the build path/version) —
+        // these are two different pages with similar names.
+        LayoutService.I.Register("game.banner1", b1, t.Banner1);
+        LayoutService.I.Register("game.banner2", b2, t.Banner2);
+        LayoutService.I.Register("game.banner3", b3, t.Banner3);
 
         // ----- свечение под кнопкой «Играть» -----
         // EN: ----- glow under the "Play" button -----
@@ -144,6 +154,7 @@ public static class GamePage
             var gameLogo = new Image { Source = Assets.Get(t.GameLogoResource) ?? Assets.Get("eft_logo.png"), Width = t.GameLogoWidth, Stretch = Stretch.Uniform };
             Put(c, gameLogo, 37, t.GameLogoTop);
             w.Bio.Register(gameLogo);
+            LayoutService.I.Register("game.logo", gameLogo, t.GameLogoResource);
         }
 
         // ----- «Изменить тему» и «Настройки» -----
@@ -192,6 +203,7 @@ public static class GamePage
             Width = t.FrameFx ? BdPanelW : 682, Height = t.FrameFx ? 90 : 101, Background = t.Panel, BorderBrush = t.Divider, BorderThickness = new Thickness(1),
         };
         Put(c, panel, t.FrameFx ? RowPanelX : 483, t.FrameFx ? RowPanelY : 525);
+        LayoutService.I.Register("game.panel", panel);
 
         var version = GameService.GetGameVersion(st.S) ?? Loc.T("gameVersionNone");
         var serverRow = InfoRow(Loc.T("gameServer"), "Live", t.Hot, true);
@@ -202,6 +214,8 @@ public static class GamePage
 
         var info = new StackPanel
         {
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(18, t.FrameFx ? 10 : 12, 0, 0),
             Children =
             {
                 InfoRow(Loc.T("gameVersion"), version, Ui.Muted, false),
@@ -209,7 +223,13 @@ public static class GamePage
                 serverRow,
             },
         };
-        Put(c, info, t.FrameFx ? RowPanelX + 18 : 501, t.FrameFx ? RowPanelY + 10 : 537);
+        // надписи «Версия игры/Издание/Сервер» кладём ВНУТРЬ самой подложки (panel.Child), а не отдельным
+        // элементом канвы рядом с ней — так в Сервисном режиме, когда подложку двигают или меняют её
+        // размер, текст едет и масштабируется вместе с ней, а не остаётся висеть отдельно на старом месте.
+        // EN: put the "Version/Edition/Server" labels INSIDE the backing plate itself (panel.Child), not
+        // as a separate canvas element next to it — so in Service Mode, when the plate is dragged or
+        // resized, the text moves and scales along with it instead of staying behind in its old spot.
+        panel.Child = info;
 
         // ----- кнопка «Играть» -----
         // EN: ----- "Play" button -----
@@ -248,6 +268,13 @@ public static class GamePage
                 play.Resources["ButtonBackgroundPointerOver"] = plate;
                 play.Resources["ButtonBackgroundPressed"] = plate;
                 play.Resources["ButtonBackgroundDisabled"] = plate;
+                // у кнопки «Играть» на такой картинке-плашке есть файл, который можно заменить (⟳) —
+                // регистрируем именно ТЕКУЩУЮ картинку (их четыре — играть/запущено × ru/en), чтобы
+                // замена строго проверялась по размеру и формату именно этого файла.
+                // EN: a "Play" button with such a plate image has a file that can be replaced (⟳) — we
+                // register exactly the CURRENT image (there are four — play/launched × ru/en), so the
+                // replacement is strictly validated against that exact file's size and format.
+                LayoutService.I.Register("game.play", play, res);
             }
             else
             {
@@ -260,6 +287,11 @@ public static class GamePage
                         new TextBlock { Text = (running ? Loc.T("gameLaunched") : Loc.T("startGame")).ToUpperInvariant(), FontSize = 28, Foreground = Ui.BtnText, VerticalAlignment = VerticalAlignment.Center },
                     },
                 };
+                // без плашки это обычная кнопка с градиентом и текстом — заменяемого файла у неё нет,
+                // только положение/размер.
+                // EN: without a plate it's a regular gradient-and-text button — it has no replaceable
+                // file, only position/size.
+                LayoutService.I.Register("game.play", play);
             }
         }
         UpdatePlayVisual();
@@ -272,6 +304,10 @@ public static class GamePage
         HoverGlow.Attach(play, () => AppTheme.Cur.Glow);
         Put(c, play, t.FrameFx ? RowPlayX : 855, t.FrameFx ? RowPlayY : 542);
         w.Network.Register("play", play, Loc.T("startGame"));
+        // регистрация game.play уже сделана внутри UpdatePlayVisual() (с нужным файлом-картинкой,
+        // если он есть у текущей темы) — здесь её не дублируем, чтобы не затереть assetResource.
+        // EN: game.play is already registered inside UpdatePlayVisual() (with the right image file, if
+        // the current theme has one) — not duplicated here, so as not to wipe out its assetResource.
 
         return c;
     }

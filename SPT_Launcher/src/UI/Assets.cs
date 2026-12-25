@@ -73,10 +73,35 @@ public static class Assets
     {
         try
         {
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+            // Сервисный режим: файл с тем же именем в service_mode_overrides подменяет встроенный
+            // ресурс (см. AssetOverrides) — проверяем его первым.
+            // EN: Service Mode: a file with the same name in service_mode_overrides overrides the
+            // embedded resource (see AssetOverrides) — checked first.
+            var over = AssetOverrides.Open(name);
+            using var s = over ?? Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
             return s == null ? null : new Bitmap(s);
         }
         catch (Exception ex) { Log.Error("Asset " + name, ex); return null; }
+    }
+
+    /// <summary>Сбрасывает кэш встроенных картинок, чтобы следующее обращение перечитало файл с диска
+    /// (используется Сервисным режимом сразу после подмены/сброса картинки, чтобы не ждать перезапуска
+    /// лаунчера). name == null — сбросить вообще весь кэш.</summary>
+    /// <remarks>EN: Clears the embedded-image cache so the next access re-reads the file from disk (used
+    /// by Service Mode right after an image is replaced/reset, so there's no need to restart the
+    /// launcher). name == null — clear the entire cache.</remarks>
+    public static void InvalidateCache(string? name = null)
+    {
+        if (name == null) { Cache.Clear(); _logo = _icon = _launcherIcon = _bg = _frameConsole = null; return; }
+        Cache.Remove(name);
+        switch (name)
+        {
+            case "logo.png": _logo = null; break;
+            case "icon.png": _icon = null; break;
+            case "launcher_icon.png": _launcherIcon = null; break;
+            case "bg_default.jpg": _bg = null; break;
+            case "frame_console.png": _frameConsole = null; break;
+        }
     }
 
     /// <summary>Встроенный текстовый ресурс по имени (заготовки sptSettings-файлов — см. их
