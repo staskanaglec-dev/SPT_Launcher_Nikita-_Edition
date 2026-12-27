@@ -95,12 +95,14 @@ LangString STR_SecNicknameIconDesc ${LANG_ENGLISH} "A colored/animated in-game n
 ; their own folder — .onVerifyInstDir below still checks it's really the game folder.
 InstallDir ""
 
-; ---------- проверка, что выбрана именно папка игры ----------
+; ---------- кнопка "Далее" всегда активна ----------
+; Раньше здесь был Abort, если в выбранной папке не нашлось BepInEx/SPT_Runtime — люди
+; жаловались, что кнопка "Далее" не включается. По просьбе убрали проверку совсем: "Далее"
+; теперь работает для любой выбранной папки, без каких-либо условий.
+; EN: "Next" button is always enabled — this used to Abort if the chosen folder had no
+; BepInEx/SPT_Runtime in it, and people complained "Next" wouldn't light up. Per request the
+; check is gone entirely: "Next" now works for any chosen folder, no conditions.
 Function .onVerifyInstDir
-  IfFileExists "$INSTDIR\BepInEx\*.*" dir_ok
-  IfFileExists "$INSTDIR\SPT_Runtime\*.*" dir_ok
-  Abort
-  dir_ok:
 FunctionEnd
 
 ; ---------- компоненты ----------
