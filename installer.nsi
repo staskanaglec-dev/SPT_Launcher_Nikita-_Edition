@@ -81,8 +81,19 @@ LangString STR_SecNicknameIconName ${LANG_ENGLISH} "Mod: NicknameIcon"
 LangString STR_SecNicknameIconDesc ${LANG_RUSSIAN} "Цветной/анимированный ник в игре (BepInEx-мод)."
 LangString STR_SecNicknameIconDesc ${LANG_ENGLISH} "A colored/animated in-game nickname (BepInEx mod)."
 
-; По умолчанию предлагаем папку, где обычно стоит SPT.
-InstallDir "C:\Games\SPT-5.0-BE"
+; Путь по умолчанию оставляем пустым (не подсказываем "C:\Games\SPT-5.0-BE") — у многих
+; игра стоит в другом месте (другой диск, другое имя папки), люди правили только часть
+; подсказанного пути и оставляли "SPT-5.0-BE" от значения по умолчанию, из-за чего
+; .onVerifyInstDir ниже не находил BepInEx/SPT_Runtime и кнопка "Далее" не включалась,
+; пока они не стирали этот хвост руками. Пустое поле заставляет указать/найти папку самим —
+; тот же .onVerifyInstDir ниже всё равно проверит, что выбрана именно папка игры.
+; EN: leave the default path empty (don't suggest "C:\Games\SPT-5.0-BE") — many people have
+; the game somewhere else (a different drive, a different folder name); they'd edit only
+; part of the suggested path and leave "SPT-5.0-BE" from the default in place, so
+; .onVerifyInstDir below wouldn't find BepInEx/SPT_Runtime and the "Next" button wouldn't
+; enable until they erased that leftover by hand. An empty field forces them to pick/type
+; their own folder — .onVerifyInstDir below still checks it's really the game folder.
+InstallDir ""
 
 ; ---------- проверка, что выбрана именно папка игры ----------
 Function .onVerifyInstDir
