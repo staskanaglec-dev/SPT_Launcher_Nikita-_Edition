@@ -184,6 +184,8 @@ public sealed class MainWindow : Window
     public NetworkOverlay Network { get; } = new();
     public BioOverlay Bio { get; } = new();
     public SmokeOverlay Smoke { get; } = new();
+    public RainOverlay Rain { get; } = new();
+    public SnowOverlay Snow { get; } = new();
     // использует уже зарегистрированные в Network кнопки (см. NetworkOverlay.Anchors) — отдельная
     // регистрация кнопок для этого слоя не нужна, см. ButtonFxOverlay.
     // EN: uses the buttons already registered in Network (see NetworkOverlay.Anchors) — a separate
@@ -202,6 +204,14 @@ public sealed class MainWindow : Window
     {
         ButtonFx = new ButtonFxOverlay(() => Network.Anchors);
         ServiceMode = new ServiceModeOverlay(this);
+        // капли/хлопья разлетаются по ВСЕЙ безопасной зоне рамки (как и дым у BD — та же зона, просто у
+        // дыма источник — наведённый бойец, а тут равномерно по площади), наведение на бойца (см.
+        // _bdSmokeHotspot/Register ниже) остаётся только триггером запуска/остановки
+        // EN: drops/flakes spawn across the WHOLE safe zone of the frame (same zone the BD smoke uses — just
+        // smoke originates from the hovered fighter, this spreads evenly across the area); hovering the
+        // fighter (see _bdSmokeHotspot/Register below) stays only the start/stop trigger
+        Rain.Zone = new Rect(Assets.SidebarWidthBD, Assets.BdFrameInnerTopY, Assets.ContentSafeWidthBD, Assets.BdFrameInnerBottomY - Assets.BdFrameInnerTopY);
+        Snow.Zone = Rain.Zone;
         Title = "SPT Launcher";
         Background = Ui.Bg;
         FontFamily = new FontFamily("Bahnschrift, Segoe UI, Arial");
@@ -290,6 +300,8 @@ public sealed class MainWindow : Window
         host.Children.Add(_bgLayer);
         host.Children.Add(_dim);
         host.Children.Add(Smoke);
+        host.Children.Add(Rain);
+        host.Children.Add(Snow);
         host.Children.Add(_bdFrame);
         host.Children.Add(main);
         host.Children.Add(_bdSmokeHotspot);
@@ -305,6 +317,25 @@ public sealed class MainWindow : Window
         // EN: the topmost layer — drawn and catches mouse input over everything else
         Content = host;
         Smoke.Register(_bdSmokeHotspot);
+        Rain.Register(_bdSmokeHotspot);
+        Snow.Register(_bdSmokeHotspot);
+        // клик по самой фигуре (а не наведение) переключает "погода постоянно / только при наведении" —
+        // применяется сразу ко всем трём эффектам сразу (активен из них всегда только один, см. ApplyThemeColors)
+        // EN: clicking the figure itself (not hovering) toggles "weather continuously / only on hover" —
+        // applied at once to all three effects (only one of them is ever active, see ApplyThemeColors)
+        _bdSmokeHotspot.PointerPressed += (_, _) => ToggleWeatherAlwaysOn();
+
+        // курсор «сметает» налипший снег с кнопок/панели/бойца — координата переводится в систему Snow
+        // (тот же host-слой, что и у остальных эффектов), сам Sweep() ничего не делает, если снег выключен
+        // EN: the cursor "sweeps" caked-on snow off buttons/the panel/the fighter — the coordinate is
+        // translated into Snow's own space (the same host layer as the other effects); Sweep() itself is a
+        // no-op when snow is off
+        PointerMoved += (_, e) => Snow.Sweep(e.GetPosition(Snow));
+
+        // накопление снега на бойце (плечи/голова) убрали по просьбе — оставили только на кнопках/баннерах
+        // (регистрация RegisterAccumOnControl — см. GamePage.cs/SideBadge ниже)
+        // EN: snow accumulation on the fighter (shoulders/head) removed per request — kept only on
+        // buttons/banners (RegisterAccumOnControl registration — see GamePage.cs/SideBadge below)
 
         LayoutService.I.Register("header.user", _userBox);
         LayoutService.I.Register("window.buttons", _winButtons);
@@ -325,7 +356,7 @@ public sealed class MainWindow : Window
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
-                { Network.Paused = !IsVisible || WindowState == WindowState.Minimized; Bio.Paused = Network.Paused; Smoke.Paused = Network.Paused; ButtonFx.Paused = Network.Paused; }
+                { Network.Paused = !IsVisible || WindowState == WindowState.Minimized; Bio.Paused = Network.Paused; Smoke.Paused = Network.Paused; Rain.Paused = Network.Paused; Snow.Paused = Network.Paused; ButtonFx.Paused = Network.Paused; }
             if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty)
                 Log.Note($"Окно: {e.Property.Name}: {e.OldValue} → {e.NewValue}");
         };
@@ -355,6 +386,22 @@ public sealed class MainWindow : Window
 
     /// <summary>Перекрашивает «статичные» части окна под текущую тему.</summary>
     /// <remarks>EN: Recolors the window's "static" parts to match the current theme.</remarks>
+    /// <summary>Клик по фигуре бойца (см. _bdSmokeHotspot.PointerPressed в конструкторе): переключает, идёт
+    /// ли выбранная погода постоянно или только при наведении курсора — сохраняется и действует во всех
+    /// темах с FrameFx, пока явно не переключат обратно.</summary>
+    /// <remarks>EN: Clicking the fighter figure (see _bdSmokeHotspot.PointerPressed in the constructor):
+    /// toggles whether the chosen weather runs continuously or only while hovering — saved and applies across
+    /// all FrameFx themes until explicitly switched back.</remarks>
+    public void ToggleWeatherAlwaysOn()
+    {
+        _st.S.WeatherAlwaysOn = !_st.S.WeatherAlwaysOn;
+        _st.S.Save();
+        Smoke.AlwaysOn = Rain.AlwaysOn = Snow.AlwaysOn = _st.S.WeatherAlwaysOn;
+        Toast(_st.S.WeatherAlwaysOn
+            ? (Loc.Lang == "ru" ? "Погода: идёт постоянно" : "Weather: running continuously")
+            : (Loc.Lang == "ru" ? "Погода: только при наведении" : "Weather: only while hovering"));
+    }
+
     public void ApplyThemeColors()
     {
         var t = AppTheme.Cur;
@@ -475,7 +522,19 @@ public sealed class MainWindow : Window
         // touched or reset by this (see Settings.EffectsAllOff), they're simply suppressed while the flag is on
         Network.Enabled = t.NetFx && !s.EffectsAllOff;
         Bio.Enabled = t.BioFx && !s.EffectsAllOff;
-        Smoke.Enabled = t.SmokeFx && !s.EffectsAllOff;
+        // Погода на фигуре бойца: "auto" — как задано темой (дым у BD, дождь у UNTAR), иначе — то, что
+        // выбрано в Настройки → Эффекты → «Погода», независимо от темы (нужен только FrameFx, чтобы был
+        // хотспот/безопасная зона для спавна частиц). AlwaysOn (клик по фигуре) применяется ко всем трём
+        // сразу — реально работает только у активного из них.
+        // EN: Weather on the fighter figure: "auto" — whatever the theme sets (smoke for BD, rain for
+        // UNTAR), otherwise whatever is picked in Settings → Effects → "Weather", regardless of theme (only
+        // needs FrameFx, for the hotspot/safe zone to spawn particles in). AlwaysOn (clicking the figure) is
+        // applied to all three at once — it only actually does anything for whichever one is active.
+        var weather = s.Weather == "auto" ? (t.RainFx ? "rain" : t.SmokeFx ? "smoke" : "none") : s.Weather;
+        Smoke.Enabled = t.FrameFx && weather == "smoke" && !s.EffectsAllOff;
+        Rain.Enabled = t.FrameFx && weather == "rain" && !s.EffectsAllOff;
+        Snow.Enabled = t.FrameFx && weather == "snow" && !s.EffectsAllOff;
+        Smoke.AlwaysOn = Rain.AlwaysOn = Snow.AlwaysOn = s.WeatherAlwaysOn;
         ApplyButtonFx();
 
         // Black Division: готовая рамка+боец (одна картинка, без искажений) — видна на любой странице,
@@ -483,7 +542,7 @@ public sealed class MainWindow : Window
         // EN: Black Division: the ready-made frame+soldier (one image, undistorted) — visible on any page,
         // independent of the background image chosen in settings
         _bdFrame.IsVisible = t.FrameFx;
-        if (t.FrameFx) _bdFrame.Source = Assets.Get("frame_bd_soldier.png");
+        if (t.FrameFx) _bdFrame.Source = Assets.Get(t.FrameImage);
         UpdateSmokeHotspot();
 
         SetLogoRest();
@@ -743,7 +802,15 @@ public sealed class MainWindow : Window
         if (!string.IsNullOrEmpty(AppTheme.Cur.SidebarBadge))
         {
             var badge = new Image { Source = Assets.Get(AppTheme.Cur.SidebarBadge), Stretch = Stretch.Uniform, MaxWidth = 150, HorizontalAlignment = HorizontalAlignment.Center };
-            _sideBottom.Child = badge;
+            if (AppTheme.Cur.BadgeTogglesLanguage)
+            {
+                // значок темы одновременно служит кнопкой переключения языка ru/en (см. ToggleLanguage)
+                // EN: the theme badge doubles as the ru/en language-toggle button (see ToggleLanguage)
+                var badgeBtn = new Border { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.Hand), Child = badge };
+                badgeBtn.PointerPressed += (_, _) => ToggleLanguage();
+                _sideBottom.Child = badgeBtn;
+            }
+            else _sideBottom.Child = badge;
         }
         else _sideBottom.Child = null; // настройки теперь рядом с кнопкой «Играть» на главном экране
         // EN: settings are now next to the "Play" button on the main screen
@@ -856,6 +923,11 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(selected ? 2 : 1),
             Child = pic,
         };
+        // снег накапливается на квадратных кнопках сайдбара (Серверы/Профили) — только у тем с рамкой
+        // (CompactSidebar — это только они), тонким слоем сверху
+        // EN: snow piles on the sidebar's square buttons (Servers/Profiles) — only for framed themes
+        // (CompactSidebar is only them), a thin layer on top
+        if (t.FrameFx) Snow.RegisterAccumOnControl(badge, maxDepth: 5, growPerSec: 0.9);
         var label = Ui.Txt(text, 14, selected ? t.TabActive : t.Muted);
         label.VerticalAlignment = VerticalAlignment.Center;
         label.Margin = new Thickness(10, 0, 0, 0);
@@ -1142,6 +1214,19 @@ public sealed class MainWindow : Window
         BuildNav();
         Tray?.Rebuild();
         Navigate(_page);
+    }
+
+    /// <summary>Переключает язык интерфейса ru↔en (вызывается кнопкой-значком темы, см. BadgeTogglesLanguage)
+    /// и сохраняет выбор — так же, как переключатель языка в Настройках.</summary>
+    /// <remarks>EN: toggles the UI language ru↔en (called by the theme badge button, see BadgeTogglesLanguage)
+    /// and persists the choice — same as the language switch in Settings.</remarks>
+    public void ToggleLanguage()
+    {
+        var next = Loc.Lang == "ru" ? "en" : "ru";
+        _st.S.Language = next;
+        Loc.Lang = next;
+        _st.S.Save();
+        ApplyLanguage();
     }
 
     /// <summary>Перерисовывает тему/навигацию/текущую страницу — вызывается Сервисным режимом сразу

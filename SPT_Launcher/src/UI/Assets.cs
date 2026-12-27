@@ -63,6 +63,13 @@ public static class Assets
     /// the right one (see BdFrameInnerRightX). The same numbers (105+586=691) were already used for the smoke
     /// hover zone (_bdSmokeHotspot) — that was tuned and checked visually there.</remarks>
     public const int BdFrameInnerBottomY = BdFrameOffY + 690;
+    /// <summary>Верхняя кромка интерьера рамки (y=59 внутри картинки + отступ BdFrameOffY) в абсолютных
+    /// координатах окна — выше шапки (HeaderHeight=105): используется для эффектов (дождь/снег), которым
+    /// нужна вся видимая площадь картинки целиком, а не только зона под шапкой, где рисуются вкладки/страница.</summary>
+    /// <remarks>EN: The interior's top edge of the frame (y=59 inside the image + the BdFrameOffY offset) in
+    /// absolute window coordinates — above the header (HeaderHeight=105): used by effects (rain/snow) that
+    /// need the whole visible picture area, not just the zone below the header where the tabs/page are drawn.</remarks>
+    public const int BdFrameInnerTopY = BdFrameOffY + 59;
     /// <summary>Высота безопасной зоны контента по вертикали для Black Division, считая от верха
     /// _content (сразу под шапкой).</summary>
     /// <remarks>EN: Vertical height of the safe content zone for Black Division, counted from the top of

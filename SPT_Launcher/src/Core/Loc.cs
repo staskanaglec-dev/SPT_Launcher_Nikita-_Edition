@@ -102,6 +102,16 @@ public static class Loc
         ["fxLightning"] = ("Эффект молний", "Lightning effect"),
         ["fxColor"] = ("Цвет эффектов", "Effects color"),
         ["fxDisableAll"] = ("Отключить все эффекты", "Disable all effects"),
+        // Погода на фигуре бойца (темы с FrameFx) — отдельный выбор рядом с остальными эффектами,
+        // не привязан к конкретной теме (см. Settings.Weather / ThemeDef.RainFx,SmokeFx)
+        // EN: weather on the fighter figure (FrameFx themes) — a separate choice alongside the other
+        // effects, not tied to a specific theme (see Settings.Weather / ThemeDef.RainFx,SmokeFx)
+        ["setWeather"] = ("Погода (на фигуре бойца)", "Weather (on the fighter figure)"),
+        ["weatherAuto"] = ("Как в теме", "Theme default"),
+        ["weatherRain"] = ("Дождь", "Rain"),
+        ["weatherSnow"] = ("Снег", "Snow"),
+        ["weatherSmoke"] = ("Дым", "Smoke"),
+        ["weatherOff"] = ("Выключено", "Off"),
         ["serversSubServers"] = ("Серверы", "Servers"),
         ["serversSubMods"] = ("Моды", "Mods"),
         ["modsServerTitle"] = ("Серверные моды", "Server mods"),

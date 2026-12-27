@@ -245,8 +245,34 @@ public static class SettingsPage
         }, out _);
         fxWaveSw.IsEnabled = fxGlitchSw.IsEnabled = fxLightningSw.IsEnabled = hoverStyle.IsEnabled = fxSwatches.IsEnabled = !s.EffectsAllOff;
 
+        // Погода на фигуре бойца (темы с FrameFx: Black Division/UNTAR) — не зависит от темы, доступна
+        // любой из них; "Как в теме" — прежнее поведение (дым у BD, дождь у UNTAR); AlwaysOn (постоянно/
+        // только по наведению) переключается кликом по самой фигуре, см. MainWindow.ToggleWeatherAlwaysOn.
+        // EN: weather on the fighter figure (FrameFx themes: Black Division/UNTAR) — independent of theme,
+        // available to either; "Theme default" is the old behavior (smoke for BD, rain for UNTAR); AlwaysOn
+        // (continuous/hover-only) is toggled by clicking the figure itself, see MainWindow.ToggleWeatherAlwaysOn.
+        var weatherCombo = new ComboBox { MinWidth = 260 };
+        (string Key, string Label)[] weatherOpts =
+        {
+            ("auto", Loc.T("weatherAuto")),
+            ("rain", Loc.T("weatherRain")),
+            ("snow", Loc.T("weatherSnow")),
+            ("smoke", Loc.T("weatherSmoke")),
+            ("none", Loc.T("weatherOff")),
+        };
+        foreach (var (key, label) in weatherOpts) weatherCombo.Items.Add(new ComboBoxItem { Content = label, Tag = key });
+        weatherCombo.SelectedIndex = Math.Max(0, Array.FindIndex(weatherOpts, o => o.Key == s.Weather));
+        weatherCombo.SelectionChanged += (_, _) =>
+        {
+            if (weatherCombo.SelectedItem is not ComboBoxItem { Tag: string key } || key == s.Weather) return;
+            s.Weather = key; s.Save();
+            w.ApplyThemeColors();
+            w.Toast(Loc.T("setSaved"));
+        };
+
         var fx = Section(Loc.T("setEffects"),
             fxDisableAllToggle,
+            Dialogs.Labeled(Loc.T("setWeather"), weatherCombo),
             Dialogs.Labeled(Loc.T("setHoverStyle"), hoverStyle),
             fxWaveToggle, fxGlitchToggle, fxLightningToggle,
             Dialogs.Labeled(Loc.T("fxColor"), fxSwatches));

@@ -66,6 +66,12 @@
     <EmbeddedResource Include="assets/play_ru.jpg" LogicalName="play_ru.jpg" />
     <EmbeddedResource Include="assets/launched_en.jpg" LogicalName="launched_en.jpg" />
     <EmbeddedResource Include="assets/launched_ru.jpg" LogicalName="launched_ru.jpg" />
+    <EmbeddedResource Include="assets/frame_untar_soldier.png" LogicalName="frame_untar_soldier.png" />
+    <EmbeddedResource Include="assets/bg_untar.jpg" LogicalName="bg_untar.jpg" />
+    <EmbeddedResource Include="assets/eft_logo_untar.png" LogicalName="eft_logo_untar.png" />
+    <EmbeddedResource Include="assets/banner_untar_spmod.jpg" LogicalName="banner_untar_spmod.jpg" />
+    <EmbeddedResource Include="assets/banner_untar_profile.jpg" LogicalName="banner_untar_profile.jpg" />
+    <EmbeddedResource Include="assets/badge_untar.png" LogicalName="badge_untar.png" />
     <EmbeddedResource Include="assets/server_off.jpg" LogicalName="server_off.jpg" />
     <EmbeddedResource Include="assets/server_on.jpg" LogicalName="server_on.jpg" />
     <EmbeddedResource Include="assets/profil_off.jpg" LogicalName="profil_off.jpg" />

@@ -34,6 +34,11 @@ public sealed class ThemeDef
     // a blue glow on all buttons, black smoke on hovering the soldier
     public string IconServerBase = "server", IconProfileBase = "profil", SidebarBadge = "";
     public bool PlayPlate, GlowAllButtons, SmokeFx;
+    /// <summary>Дождь по всей видимой площади FrameFx-картинки (см. RainOverlay) — альтернатива SmokeFx:
+    /// в отличие от дыма, не привязан к наведению на фигуру, идёт постоянно по всему окну.</summary>
+    /// <remarks>EN: rain across the whole visible FrameFx picture (see RainOverlay) — an alternative to SmokeFx:
+    /// unlike the smoke, it isn't hover-triggered on the figure, it runs continuously across the whole window.</remarks>
+    public bool RainFx;
     // сплошная металлическая окантовка по всему периметру окна; компактные квадратные значки вместо
     // широких строк в сайдбаре; «гравированный» металлический стиль подписей вкладок; отдельный,
     // всегда видимый слой бойца на фоне (не пропадает при смене фоновой картинки в настройках)
@@ -42,7 +47,34 @@ public sealed class ThemeDef
     // always-visible soldier background layer (doesn't disappear when the background image is changed in settings)
     public bool FrameFx, CompactSidebar, MetalLabels;
     public string TitleImage = "";
+    /// <summary>Ширина и верхний отступ картинки TitleImage (см. GamePage, TitleX/TitleY) — раньше были
+    /// общим литералом (330, -56), подогнанным ТОЛЬКО под пропорции title_blackdivision.png (295×160);
+    /// у картинки другой темы могут быть другие пропорции/прозрачные поля, и с тем же отступом верх
+    /// обрезается кромкой страницы — поэтому теперь настраиваются по теме.</summary>
+    /// <remarks>EN: Width and top offset of TitleImage (see GamePage, TitleX/TitleY) — used to be a shared
+    /// literal (330, -56), tuned ONLY for title_blackdivision.png's proportions (295×160); another theme's
+    /// image can have different proportions/transparent padding, and with the same offset its top gets
+    /// clipped by the page edge — so these are now configurable per theme.</remarks>
+    public double TitleWidth = 330, TitleTop = -56, TitleLeft = 745;
     public string SidebarImage = "";
+    /// <summary>Декоративная рамка+фигура для FrameFx-тем (раньше была жёстко зашита как frame_bd_soldier.png
+    /// для любой FrameFx-темы) — теперь каждая FrameFx-тема может задать свою картинку.</summary>
+    /// <remarks>EN: the decorative frame+figure image for FrameFx themes (previously hardcoded to
+    /// frame_bd_soldier.png for any FrameFx theme) — now each FrameFx theme can set its own image.</remarks>
+    public string FrameImage = "frame_bd_soldier.png";
+    /// <summary>Палитра частиц испарения за бойцом (см. SmokeOverlay.BlackSmokeTones/ColdMistTones): "black" —
+    /// чёрный дым (Black Division), "mist" — холодный бело-голубой пар/туман (UNTAR).</summary>
+    /// <remarks>EN: particle palette for the vapor behind the soldier (see SmokeOverlay.BlackSmokeTones/ColdMistTones):
+    /// "black" — black smoke (Black Division), "mist" — cold pale-blue/white vapor/mist (UNTAR).</remarks>
+    public string SmokeTones = "black";
+    /// <summary>Если true — значок темы внизу слева (SidebarBadge) становится кнопкой переключения языка ru/en.</summary>
+    /// <remarks>EN: if true, the theme's bottom-left badge (SidebarBadge) becomes a ru/en language-toggle button.</remarks>
+    public bool BadgeTogglesLanguage;
+    /// <summary>Отступ GameLogoResource слева (px) — по умолчанию как раньше (37), но для FrameFx-тем с более
+    /// широкой непрозрачной панелью (SidebarWidthBD) логотип нужно сдвинуть правее, иначе он окажется под рамкой.</summary>
+    /// <remarks>EN: left padding of GameLogoResource (px) — defaults to the old fixed value (37), but FrameFx themes
+    /// with a wider opaque panel (SidebarWidthBD) need it shifted right, otherwise it sits under the frame.</remarks>
+    public double GameLogoLeft = 37;
     /// <summary>Отступ содержимого левой панели от декоративной рамки картинки (px): лого, «Серверы», «Профили» не должны стоять на кромке.</summary>
     /// <remarks>EN: Padding of the left panel's content from the decorative frame image (px): the logo, "Servers", "Profiles" must not sit on the edge.</remarks>
     public double SidebarPadLeft, SidebarPadTop, SidebarPadBottom;
@@ -180,6 +212,64 @@ public static class AppTheme
             SideSelLine = B("#3fa9f5"), SideSelText = B("#d8eeff"), SideText = B("#9aa3aa"), SideTextOff = B("#4c545a"), Divider = B("#3a4248"), HeaderLine = B("#454d53"),
             // надписи вкладок — серые, как просили, а не цветные
             // EN: tab labels — gray, as requested, not colored
+            TabText = B("#aab2b8"), TabActive = B("#e8edf1"), WinBtn = B("#c7d0d6"), WinBtnHover = B("#232a2f"), ToastOk = B("#f0142024"), ToastErr = B("#f0401c1c"),
+            Busy = B("#cc07080a"), AvatarBorder = B("#4b545b"), SideBtn = B("#15181b"), SideBtnSel = B("#20262a"), TabUnderline = B("#6fc3ff"),
+            SideSelFrom = Color.Parse("#203038"), SideSelTo = Color.Parse("#101214"), Glow = Color.Parse("#3fa9f5"),
+            Hot = B("#6fc3ff"),
+        },
+        // UNTAR: визуально один в один как Black Division (те же цвета/чтение интерфейса), но другая
+        // рамка/боец/баннеры/лого и другие эффекты: дождь по всей картинке внутри рамки вместо чёрного
+        // дыма, значок внизу слева — кнопка переключения языка ru/en.
+        // EN: UNTAR: visually identical to Black Division (same colors/UI chrome), but a different
+        // frame/soldier/banners/logo and different effects: rain across the whole frame picture instead
+        // of black smoke, the bottom-left badge is a ru/en language-toggle button.
+        new()
+        {
+            Key = "untar", Ru = "UNTAR", En = "UNTAR", Light = false, BgResource = "bg_untar.jpg",
+            SidebarPadLeft = 54, SidebarPadTop = 60, SidebarPadBottom = 74,
+            // лого (щит слева сверху) и иконки сайдбара — как попросили, переиспользуем от BD как есть.
+            // GameLogoResource оставляем пустым, как у BD: надпись "ESCAPE FROM TARKOV" уже запечена
+            // в саму картинку Banner1 (banner_bd_eft.jpg, переиспользуем её же) — отдельная плавающая
+            // картинка поверх была лишней и стояла не на своём месте.
+            // EN: the logo (top-left shield) and sidebar icons — reused from BD as-is, per request.
+            // GameLogoResource stays blank, like BD: the "ESCAPE FROM TARKOV" text is already baked into
+            // the Banner1 picture itself (banner_bd_eft.jpg, reused as-is) — a separate floating image on
+            // top was redundant and sat in the wrong spot.
+            LogoResource = "logo_bd.png", LogoWidth = 132, GameLogoResource = "", GameLogoWidth = 0,
+            Banner1 = "banner_bd_eft.jpg", Banner2 = "banner_untar_spmod.jpg", Banner3 = "banner_untar_profile.jpg",
+            IconServerBase = "server_bd", IconProfileBase = "profi_bd", SidebarBadge = "badge_untar.png", BadgeTogglesLanguage = true,
+            PlayPlate = true, GlowAllButtons = true, RainFx = true,
+            FrameFx = true, CompactSidebar = true, MetalLabels = true, FrameImage = "frame_untar_soldier.png",
+            // "ESCAPE FROM TARKOV" сверху у баннера — это TitleImage (как у BD: title_blackdivision.png),
+            // а не GameLogoResource (та зона ниже и у BD тоже пустая) — ошибочно обнулил это поле раньше
+            // EN: the "ESCAPE FROM TARKOV" wordmark above the banner is TitleImage (same as BD's
+            // title_blackdivision.png), not GameLogoResource (that other zone lower down, also blank in
+            // BD) — this field was wrongly blanked out earlier
+            TitleImage = "eft_logo_untar.png",
+            // eft_logo_untar.png (474×216) шире и ниже, чем title_blackdivision.png (295×160) — с теми же
+            // шириной/отступом верх надписи обрезался кромкой страницы (видно на скрине); чуть уже и ниже
+            // EN: eft_logo_untar.png (474×216) is wider/shorter than title_blackdivision.png (295×160) — with
+            // the same width/offset the top of the text got clipped by the page edge (seen in the screenshot);
+            // a bit narrower and lower
+            // Промерил пикселями сам файл eft_logo_untar.png: видимый текст занимает по высоте от 20.8% до
+            // 82.9% картинки (остальное — прозрачные поля), а изображение (474×216) шире, чем у BD
+            // (295×160), так что Uniform подгоняет по ширине и оставляет пустые поля сверху/снизу внутри
+            // бокса. Отсюда точный расчёт под эту картинку: ширина поуже, чем у BD (260 вместо 330) и свой
+            // верхний отступ (-30) — чтобы видимый текст не обрезался сверху кромкой страницы (y=0) и не
+            // заезжал снизу на баннер (Banner1Y=95).
+            // EN: Measured the eft_logo_untar.png file itself by pixel: the visible text spans 20.8%–82.9% of
+            // the image's height (the rest is transparent padding), and the image (474×216) is wider than
+            // BD's (295×160), so Uniform fits it to width and leaves empty padding above/below inside the
+            // box. Hence the precise numbers for this image: a narrower width than BD (260 instead of 330)
+            // and its own top offset (-30) — so the visible text neither clips at the page edge (y=0) above
+            // nor overlaps the banner (Banner1Y=95) below.
+            // по центру баннера (Banner1X=767, ширина 296 → центр 915) минус половина ширины лого (260/2=130)
+            // EN: centered over the banner (Banner1X=767, width 296 → center 915) minus half the logo's width (260/2=130)
+            TitleWidth = 260, TitleTop = -30, TitleLeft = 785,
+            Bg = B("#07080a"), Sidebar = B("#101214"), SidebarBorder = B("#2b3136"), Panel = B("#e60b0d10"), Panel2 = B("#15181b"), Line = B("#333a40"),
+            Accent = B("#3fa9f5"), Link = B("#6fc3ff"), Danger = B("#c2473d"), Muted = B("#4a4f54"), Fg = B("#e8edf1"), Ok = B("#5fc96a"), Warn = B("#d2a23a"), BtnText = B("#06141f"),
+            AccentGradient = Grad("#1f78c4", "#6fc3ff"),
+            SideSelLine = B("#3fa9f5"), SideSelText = B("#d8eeff"), SideText = B("#9aa3aa"), SideTextOff = B("#4c545a"), Divider = B("#3a4248"), HeaderLine = B("#454d53"),
             TabText = B("#aab2b8"), TabActive = B("#e8edf1"), WinBtn = B("#c7d0d6"), WinBtnHover = B("#232a2f"), ToastOk = B("#f0142024"), ToastErr = B("#f0401c1c"),
             Busy = B("#cc07080a"), AvatarBorder = B("#4b545b"), SideBtn = B("#15181b"), SideBtnSel = B("#20262a"), TabUnderline = B("#6fc3ff"),
             SideSelFrom = Color.Parse("#203038"), SideSelTo = Color.Parse("#101214"), Glow = Color.Parse("#3fa9f5"),

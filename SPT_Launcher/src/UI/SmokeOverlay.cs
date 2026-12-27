@@ -33,10 +33,20 @@ public sealed class SmokeOverlay : Control
     // должны читаться как чёрный дым, а не серая дымка
     // EN: Black Division's smoke grenades specifically give off black smoke (as opposed to regular gray) — the tones
     // should read as black smoke, not gray haze
-    static readonly IBrush[] Tones =
+    public static readonly IBrush[] BlackSmokeTones =
     {
         Soft("#0a0a0b"), Soft("#030304"), Soft("#17181a"),
     };
+
+    // UNTAR: вместо чёрного дыма — белый пар/туман (по просьбе), тот же механизм частиц, просто другие тона.
+    // EN: UNTAR: instead of black smoke — white vapor/mist (as requested), same particle mechanics, just different tones.
+    public static readonly IBrush[] ColdMistTones =
+    {
+        Soft("#ffffff"), Soft("#f2f2f2"), Soft("#e8e8e8"),
+    };
+
+    IBrush[] _tones = BlackSmokeTones;
+    public IBrush[] Tones { get => _tones; set => _tones = value ?? BlackSmokeTones; }
 
     static RadialGradientBrush Soft(string hex)
     {
@@ -56,6 +66,13 @@ public sealed class SmokeOverlay : Control
 
     public bool Enabled { get => _enabled; set { _enabled = value; IsVisible = value; Sync(); } }
     public bool Paused { get => _paused; set { _paused = value; Sync(); } }
+    /// <summary>Если true — дым идёт постоянно, а не только при наведении (переключается кликом по фигуре,
+    /// см. MainWindow / Settings.WeatherAlwaysOn).</summary>
+    /// <remarks>EN: if true, smoke runs continuously instead of only on hover (toggled by clicking the
+    /// figure, see MainWindow / Settings.WeatherAlwaysOn).</remarks>
+    public bool AlwaysOn { get; set; }
+
+    readonly List<Control> _registered = new();
 
     void Sync()
     {
@@ -64,12 +81,15 @@ public sealed class SmokeOverlay : Control
         InvalidateVisual();
     }
 
-    /// <summary>Регистрирует область (обычно прозрачный Border поверх фигуры бойца), от которой поднимается дым при наведении.</summary>
-    /// <remarks>EN: Registers an area (usually a transparent Border over the fighter figure) that smoke rises from when hovered.</remarks>
+    /// <summary>Регистрирует область (обычно прозрачный Border поверх фигуры бойца), от которой поднимается дым при наведении
+    /// (или постоянно, если включён AlwaysOn).</summary>
+    /// <remarks>EN: Registers an area (usually a transparent Border over the fighter figure) that smoke rises from when hovered
+    /// (or continuously, if AlwaysOn is on).</remarks>
     public void Register(Control c)
     {
         if (_attached.TryGetValue(c, out _)) return;
         _attached.Add(c, this);
+        _registered.Add(c);
         c.PointerEntered += (_, _) => { if (_enabled) _hovered.Add(c); };
         c.PointerExited += (_, _) => _hovered.Remove(c);
         c.DetachedFromVisualTree += (_, _) => _hovered.Remove(c);
@@ -114,7 +134,10 @@ public sealed class SmokeOverlay : Control
         var now = _clock.Elapsed.TotalSeconds;
         var dt = Math.Min(now - _last, 0.1); _last = now;
 
-        foreach (var c in _hovered.ToList())
+        // при AlwaysOn дым идёт у всех зарегистрированных областей постоянно, а не только у наведённых
+        // EN: with AlwaysOn, smoke runs at every registered area continuously, not only the hovered ones
+        var sources = AlwaysOn ? _registered : (IEnumerable<Control>)_hovered.ToList();
+        foreach (var c in sources.ToList())
         {
             var r = RectOf(c);
             if (r == null) { _hovered.Remove(c); continue; }
@@ -133,7 +156,7 @@ public sealed class SmokeOverlay : Control
             _puffs[i] = p;
         }
 
-        var active = _puffs.Count > 0 || _hovered.Count > 0;
+        var active = _puffs.Count > 0 || _hovered.Count > 0 || AlwaysOn;
         var want = active ? 33 : 90;
         if ((int)_timer.Interval.TotalMilliseconds != want) _timer.Interval = TimeSpan.FromMilliseconds(want);
         if (active) InvalidateVisual();

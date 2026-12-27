@@ -31,6 +31,18 @@ public sealed class Settings
     /// <summary>Ключ темы оформления: default / orange / blue / black / white.</summary>
     /// <remarks>EN: Theme key: default / orange / blue / black / white.</remarks>
     public string ThemeName { get; set; } = "default";
+    /// <summary>Погодный эффект на фигуре бойца (темы с FrameFx): auto (по умолчанию темы — дым у BD, дождь у
+    /// UNTAR), rain, snow или none. Выбирается отдельной кнопкой «Сменить погоду» рядом с «Изменить тему»,
+    /// независимо от того, какая сейчас тема оформления.</summary>
+    /// <remarks>EN: Weather effect on the fighter figure (FrameFx themes): auto (the theme's default — smoke for
+    /// BD, rain for UNTAR), rain, snow or none. Picked via a separate "Change weather" button next to
+    /// "Change theme", independent of which visual theme is currently active.</remarks>
+    public string Weather { get; set; } = "auto";
+    /// <summary>Погода на фигуре бойца идёт постоянно (true), а не только при наведении курсора (false,
+    /// по умолчанию). Переключается кликом по самой фигуре (тот же хотспот, что и у наведения).</summary>
+    /// <remarks>EN: Weather on the fighter figure runs continuously (true), instead of only while hovering
+    /// (false, default). Toggled by clicking the figure itself (the same hotspot used for hover).</remarks>
+    public bool WeatherAlwaysOn { get; set; }
     public bool EnableGamePath { get; set; }
     public string GamePath { get; set; } = "";
     public string ServerExe { get; set; } = "";

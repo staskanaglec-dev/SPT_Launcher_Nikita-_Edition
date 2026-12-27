@@ -96,13 +96,18 @@ public static class GamePage
             // the very top of the window, level with the tabs/player icon in the header, not below it with a big
             // margin — so here it's above the canvas (negative Y); the canvas doesn't clip it (Canvas doesn't
             // clip children by default), it just draws a bit above its own start, in the header zone.
-            const double titleW = 330, titleH = titleW * 160 / 295; // соотношение сторон исходного логотипа (logo_EFT_BD.png, 295×160)
-            // EN: aspect ratio of the original logo (logo_EFT_BD.png, 295×160)
+            // ширина/отступ — по теме (t.TitleWidth/TitleTop), соотношение сторон как у исходного логотипа
+            // Black Division (logo_EFT_BD.png, 295×160) — другие темы задают свою ширину/отступ, если
+            // пропорции их картинки отличаются (см. комментарий у TitleWidth/TitleTop в AppTheme.cs)
+            // EN: width/offset come from the theme (t.TitleWidth/TitleTop), aspect ratio as in Black
+            // Division's original logo (logo_EFT_BD.png, 295×160) — other themes set their own width/offset
+            // if their image's proportions differ (see the TitleWidth/TitleTop comment in AppTheme.cs)
+            double titleW = t.TitleWidth, titleH = titleW * 160 / 295;
             const double eftW = 296, eftH = 166, sqW = 141;
             if (!string.IsNullOrEmpty(t.TitleImage))
             {
                 var title = new Image { Source = Assets.Get(t.TitleImage), Width = titleW, Height = titleH, Stretch = Stretch.Uniform, IsHitTestVisible = false };
-                Put(c, title, TitleX, TitleY);
+                Put(c, title, t.TitleLeft, t.TitleTop);
                 LayoutService.I.Register("game.title", title, t.TitleImage);
             }
             b1 = Banner(t.Banner1, eftW, eftH, () => GameService.OpenUrl("https://www.escapefromtarkov.com"));
@@ -116,6 +121,15 @@ public static class GamePage
             b2 = Banner(t.Banner2, 283, 269, () => GameService.OpenUrl("https://sp-mod.com"));
             b3 = Banner(t.Banner3, 283, 269, () => _ = w.OpenProfileSelectionAsync());
             Put(c, b1, 54, 173); Put(c, b2, 554, 173); Put(c, b3, 859, 173);
+        }
+        // снег копится сверху и на баннерах — тем же бугристым слоем, что на кнопках, только у тем с рамкой
+        // EN: snow also piles on top of the banners — the same bumpy layer as on the buttons, only for
+        // framed themes
+        if (t.FrameFx)
+        {
+            w.Snow.RegisterAccumOnControl(b1, maxDepth: 6, growPerSec: 0.9);
+            w.Snow.RegisterAccumOnControl(b2, maxDepth: 6, growPerSec: 0.9);
+            w.Snow.RegisterAccumOnControl(b3, maxDepth: 6, growPerSec: 0.9);
         }
         w.Network.Register("b1", b1, "Escape from Tarkov");
         w.Bio.Register(b1); w.Bio.Register(b2); w.Bio.Register(b3);
@@ -152,7 +166,7 @@ public static class GamePage
         if (!string.IsNullOrEmpty(t.GameLogoResource))
         {
             var gameLogo = new Image { Source = Assets.Get(t.GameLogoResource) ?? Assets.Get("eft_logo.png"), Width = t.GameLogoWidth, Stretch = Stretch.Uniform };
-            Put(c, gameLogo, 37, t.GameLogoTop);
+            Put(c, gameLogo, t.GameLogoLeft, t.GameLogoTop);
             w.Bio.Register(gameLogo);
             LayoutService.I.Register("game.logo", gameLogo, t.GameLogoResource);
         }
@@ -204,6 +218,11 @@ public static class GamePage
         };
         Put(c, panel, t.FrameFx ? RowPanelX : 483, t.FrameFx ? RowPanelY : 525);
         LayoutService.I.Register("game.panel", panel);
+        // снег копится на верхнем крае нижней панели (версия/издание/сервер) — тонким слоем, только у тем
+        // с рамкой
+        // EN: snow piles on the top edge of the bottom panel (version/edition/server) — a thin layer, only
+        // for framed themes
+        if (t.FrameFx) w.Snow.RegisterAccumOnControl(panel, maxDepth: 6, growPerSec: 0.9);
 
         var version = GameService.GetGameVersion(st.S) ?? Loc.T("gameVersionNone");
         var serverRow = InfoRow(Loc.T("gameServer"), "Live", t.Hot, true);
@@ -302,6 +321,9 @@ public static class GamePage
         // отступ справа = отступу сверху и снизу (панель 682×101 с рамкой 1 px, кнопка 293×67 → 16 px со всех сторон)
         // EN: the right margin = the top/bottom margin (panel 682×101 with a 1px border, button 293×67 → 16px on all sides)
         HoverGlow.Attach(play, () => AppTheme.Cur.Glow);
+        // снег копится сверху на самой кнопке «Играть» — тонким слоем, только у тем с рамкой
+        // EN: snow piles on top of the "Play" button itself — a thin layer, only for framed themes
+        if (t.FrameFx) w.Snow.RegisterAccumOnControl(play, maxDepth: 6, growPerSec: 1.0);
         Put(c, play, t.FrameFx ? RowPlayX : 855, t.FrameFx ? RowPlayY : 542);
         w.Network.Register("play", play, Loc.T("startGame"));
         // регистрация game.play уже сделана внутри UpdatePlayVisual() (с нужным файлом-картинкой,
