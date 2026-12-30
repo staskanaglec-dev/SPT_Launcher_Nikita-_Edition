@@ -24,8 +24,8 @@ See [`SPT_Launcher/README.en.md`](./SPT_Launcher/README.en.md) for launcher deta
 
 ## What's new in the installer
 
-- The installer (`installer.nsi` → `Universal_Launcher_Nikita_Edition_Setup.exe`) now asks for an **installation language** at startup: Russian or English (the language-selection dialog appears right away, before the welcome screen). All wizard text — component names and descriptions for Launcher, BossSense, and NicknameIcon — is translated into both languages.
-- The language chosen during setup is passed on to the launcher itself: on a **fresh** install (no settings file yet), the installer writes the chosen language into `SPT_Launcher.json` once, so the launcher opens in that language on its very first run (English chosen → launcher starts in English; Russian chosen → starts in Russian, as before). On an upgrade over an already-configured launcher, the installer leaves the language alone — it stays whatever was set in the launcher's own settings.
+- The installer (`installer.nsi` → `Universal_Launcher_Nikita_Edition_Setup.exe`) now asks for an **installation language** at startup: Russian, English, or Simplified Chinese (the language-selection dialog appears right away, before the welcome screen). All wizard text — component names and descriptions for Launcher, BossSense, and NicknameIcon — is translated into all three languages.
+- The language chosen during setup is passed on to the launcher itself: on a **fresh** install (no settings file yet), the installer writes the chosen language into `SPT_Launcher.json` once, so the launcher opens in that language on its very first run (English chosen → launcher starts in English; Chinese chosen → starts in Chinese; Russian chosen → starts in Russian, as before). On an upgrade over an already-configured launcher, the installer leaves the language alone — it stays whatever was set in the launcher's own settings.
 
 ## License
 

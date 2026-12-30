@@ -3,8 +3,8 @@
 ; компоненты ставить: сам лаунчер, мод BossSense (BD-Scourge sound detected),
 ; мод NicknameIcon.
 ;
-; Два языка установки: при запуске показывается диалог выбора языка
-; (русский/английский). Выбранный язык также один раз "засеивается" в
+; Три языка установки: при запуске показывается диалог выбора языка
+; (русский/английский/китайский). Выбранный язык также один раз "засеивается" в
 ; настройки лаунчера (SPT_Launcher.json), чтобы при первом запуске лаунчер
 ; сам стартовал на том же языке — см. секцию "Launcher" ниже.
 
@@ -54,6 +54,7 @@ SetOverwrite on
 ; Порядок важен: первый язык — тот, что выбран по умолчанию в диалоге выбора.
 !insertmacro MUI_LANGUAGE "Russian"
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
 
 ; Диалог выбора языка установки (показывается при самом старте setup.exe).
 !insertmacro MUI_RESERVEFILE_LANGDLL
@@ -65,21 +66,27 @@ FunctionEnd
 ; ---------- переводимые строки (имена/описания секций) ----------
 LangString STR_SecLauncherName ${LANG_RUSSIAN} "Launcher (SPT_Launcher.exe)"
 LangString STR_SecLauncherName ${LANG_ENGLISH} "Launcher (SPT_Launcher.exe)"
+LangString STR_SecLauncherName ${LANG_SIMPCHINESE} "启动器 (SPT_Launcher.exe)"
 
 LangString STR_SecLauncherDesc ${LANG_RUSSIAN} "Сам лаунчер (обязателен) + набор готовых фонов."
 LangString STR_SecLauncherDesc ${LANG_ENGLISH} "The launcher itself (required) + a set of ready-made wallpapers."
+LangString STR_SecLauncherDesc ${LANG_SIMPCHINESE} "启动器本体(必选)+ 一套预设壁纸。"
 
 LangString STR_SecBossSenseName ${LANG_RUSSIAN} "Мод: BD-Scourge sound detected (BossSense)"
 LangString STR_SecBossSenseName ${LANG_ENGLISH} "Mod: BD-Scourge sound detected (BossSense)"
+LangString STR_SecBossSenseName ${LANG_SIMPCHINESE} "模组: BD-Scourge sound detected (BossSense)"
 
 LangString STR_SecBossSenseDesc ${LANG_RUSSIAN} "Звуковой эхолот по Scourge/Black Division (BepInEx-мод)."
 LangString STR_SecBossSenseDesc ${LANG_ENGLISH} "A sound locator for Scourge/Black Division (BepInEx mod)."
+LangString STR_SecBossSenseDesc ${LANG_SIMPCHINESE} "针对 Scourge/Black Division 的声音探测模组(BepInEx 模组)。"
 
 LangString STR_SecNicknameIconName ${LANG_RUSSIAN} "Мод: NicknameIcon"
 LangString STR_SecNicknameIconName ${LANG_ENGLISH} "Mod: NicknameIcon"
+LangString STR_SecNicknameIconName ${LANG_SIMPCHINESE} "模组: NicknameIcon"
 
 LangString STR_SecNicknameIconDesc ${LANG_RUSSIAN} "Цветной/анимированный ник в игре (BepInEx-мод)."
 LangString STR_SecNicknameIconDesc ${LANG_ENGLISH} "A colored/animated in-game nickname (BepInEx mod)."
+LangString STR_SecNicknameIconDesc ${LANG_SIMPCHINESE} "游戏内彩色/动态昵称(BepInEx 模组)。"
 
 ; Путь по умолчанию оставляем пустым (не подсказываем "C:\Games\SPT-5.0-BE") — у многих
 ; игра стоит в другом месте (другой диск, другое имя папки), люди правили только часть
@@ -129,6 +136,9 @@ Section "$(STR_SecLauncherName)" SecLauncher
     StrCpy $1 "ru"
     ${If} $LANGUAGE == ${LANG_ENGLISH}
       StrCpy $1 "en"
+    ${EndIf}
+    ${If} $LANGUAGE == ${LANG_SIMPCHINESE}
+      StrCpy $1 "zh"
     ${EndIf}
     FileOpen $2 "$INSTDIR\SPT_Runtime\SPT_Launcher.json" w
     FileWrite $2 '{"Language":"$1"}$\r$\n'
